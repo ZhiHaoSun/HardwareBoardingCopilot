@@ -20,7 +20,7 @@ const GEMINI_DECISION_API_KEY = process.env.GEMINI_DECISION_API_KEY || GEMINI_AP
 const GEMINI_DECISION_MODEL = process.env.GEMINI_DECISION_MODEL || 'gemini-decision-1';
 const GEMINI_DECISION_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/decisions';
 const GEMINI_DECISION_CONFIDENCE_THRESHOLD = Number(
-  process.env.GEMINI_DECISION_CONFIDENCE_THRESHOLD || 0.9,
+  process.env.GEMINI_DECISION_CONFIDENCE_THRESHOLD || 0.75,
 );
 const GOOGLE_CLOUD_PROJECT =
   process.env.GOOGLE_CLOUD_PROJECT || process.env.VERTEX_PROJECT || '';
@@ -232,8 +232,8 @@ app.post('/api/gemini/transcribe', geminiRateLimit, async (req, res) => {
 /**
  * Stage 1 Pre-Flight Relevance Gate using Gemini Decisions API (gemini-decision-1, 0 output tokens).
  * Evaluates calibrated probability that a prompt is "not hardware" (type: "noul") using a generous
- * hardware/maker/project rubric: as long as P("not hardware") < 90%, the prompt passes straight
- * through to Gemini 4 Neon. Only unmistakable non-hardware prompts (>= 90% "not hardware") are
+ * hardware/maker/project rubric: as long as P("not hardware") < 75%, the prompt passes straight
+ * through to Gemini 4 Neon. Off-topic non-hardware prompts (>= 75% "not hardware") are
  * short-circuited with a fallback answer. Fails open on API/network errors.
  */
 async function evaluateHardwareRelevance(ctx, history = []) {
@@ -300,7 +300,7 @@ async function evaluateHardwareRelevance(ctx, history = []) {
     const offTopicProbability = Number(ans.noul);
     const hardwareProbability = Math.max(0, Math.min(1, 1 - offTopicProbability));
     const confidence = Number(ans.confidence ?? Math.max(offTopicProbability, hardwareProbability));
-    // As long as "not hardware" confidence < 90% (< 0.90), let the question pass into Gemini 4 Neon
+    // As long as "not hardware" confidence < 75% (< 0.75), let the question pass into Gemini 4 Neon
     const blocked = offTopicProbability >= GEMINI_DECISION_CONFIDENCE_THRESHOLD;
 
     return {
@@ -1141,7 +1141,7 @@ app.post('/api/gemini/chat-stream', geminiRateLimit, async (req, res) => {
     res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
   };
 
-  // Stage 1: Gemini Decisions API relevance gate (> 90% off-topic confidence blocks before Gemini 4 Neon)
+  // Stage 1: Gemini Decisions API relevance gate (>= 75% off-topic confidence blocks before Gemini 4 Neon)
   const decisionGate = await evaluateHardwareRelevance(ctx, req.body?.history);
   if (decisionGate?.blocked) {
     const filtered = buildIrrelevantFallbackPayload(ctx, decisionGate);
@@ -1251,7 +1251,7 @@ app.post('/api/gemini/chat', geminiRateLimit, async (req, res) => {
     return res.status(400).json({ error: 'Message is required.' });
   }
 
-  // Stage 1: Gemini Decisions API relevance gate (> 90% off-topic confidence blocks before Gemini 4 Neon)
+  // Stage 1: Gemini Decisions API relevance gate (>= 75% off-topic confidence blocks before Gemini 4 Neon)
   const decisionGate = await evaluateHardwareRelevance(ctx, req.body?.history);
   if (decisionGate?.blocked) {
     return res.json(buildIrrelevantFallbackPayload(ctx, decisionGate));

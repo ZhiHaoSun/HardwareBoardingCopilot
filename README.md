@@ -23,7 +23,7 @@ Prototyping embedded hardware normally requires juggling five disconnected tools
 
 | Google Technology | Role in Architecture |
 | :--- | :--- |
-| **Gemini Decisions API (`gemini-decision-1`)** | **Stage 1 Pre-Flight Relevance Gate (`0` output tokens, ~135 ms):** Evaluates calibrated `P("not hardware")` via `type: "noul"`. Prompts with `< 90%` off-topic confidence pass directly to Gemini 4 Neon; unmistakably irrelevant traffic (`≥ 90%`) is short-circuited with a helpful fallback reply before incurring flagship model tokens. |
+| **Gemini Decisions API (`gemini-decision-1`)** | **Stage 1 Pre-Flight Relevance Gate (`0` output tokens, ~135 ms):** Evaluates calibrated `P("not hardware")` via `type: "noul"`. Prompts with `< 75%` off-topic confidence pass directly to Gemini 4 Neon; off-topic traffic (`≥ 75%`) is short-circuited with a helpful fallback reply before incurring flagship model tokens. |
 | **Vertex AI `gemini-4-neon` (`@google/genai`)** | **Stage 2 Hardware Architect & Spatial Wire Optimizer:** Runs with `ThinkingLevel.MEDIUM` and `includeThoughts: true`, streaming live chain-of-thought reasoning over **Server-Sent Events (`POST /api/gemini/chat-stream`)** alongside strict `responseSchema` structured operations (`add_instance`, `attach_catalog`, `update_instance`, `remove_instance`, `move_component`, `optimize_wiring`). |
 | **Gemini Flash (`gemini-3-flash-preview` / `gemini-3.5-flash-lite`)** | Powers **Voice Audio Input STT** (`/api/gemini/transcribe` — native multimodal audio transcription tuned for ESP32/Arduino/GPIO/component jargon with Web Audio live waveform meter), **BOM Alternative Advisor** (`/api/gemini/suggest-alternative`), and **Serial Traceback Debugger** (`/api/gemini/debug-traceback`). |
 | **Google Cloud Agent Registry / Skill Registry (`agentregistry.googleapis.com`)** | **Live Cloud-Hosted Hardware Skills (`STATE_ACTIVE`):** Hosts all 5 versioned Agent Skills (`private-board-esp32-devkit-v1`, `private-board-arduino-uno-r3`, `private-board-esp32-s3-box`, `private-hardware-components-catalog`, `private-spatial-wiring-and-layout`) scanned and served via `agentregistry.googleapis.com`, dynamically synced at runtime on Cloud Run with automatic local `skills/*/SKILL.md` fallback. |
@@ -37,8 +37,8 @@ flowchart LR
     U --> API["Express SSE Endpoint<br/>POST /api/gemini/chat-stream"]
     STT --> API
     API --> GATE["Stage 1: Gemini Decisions API<br/>gemini-decision-1 · 0 output tokens"]
-    GATE -- "P(not hardware) >= 90%" --> BLOCK["Filtered Fallback Reply<br/>Zero traffic to Neon"]
-    GATE -- "P(not hardware) < 90%" --> SKILLS["Google Cloud Skill Registry<br/>agentregistry.googleapis.com<br/>(Board + Components + Spatial)"]
+    GATE -- "P(not hardware) >= 75%" --> BLOCK["Filtered Fallback Reply<br/>Zero traffic to Neon"]
+    GATE -- "P(not hardware) < 75%" --> SKILLS["Google Cloud Skill Registry<br/>agentregistry.googleapis.com<br/>(Board + Components + Spatial)"]
     SKILLS --> NEON["Stage 2: Vertex AI gemini-4-neon<br/>ThinkingLevel.MEDIUM + JSON Schema"]
     NEON -- "SSE event: thought" --> UI["Live Thinking Drawer"]
     NEON -- "SSE event: done (operations[])" --> SCENE["3D PCB + Wire Optimizer +<br/>Power Budget + Synced Firmware"]
@@ -87,8 +87,8 @@ flowchart LR
    - Switch target boards in the top-left selector (**ESP32 DevKit V1**, **Arduino Uno R3**, **ESP32-S3-BOX**) and watch pins, 3D hardware meshes, power budgets, and firmware (`main.py` ↔ `sketch.ino`) remap automatically.
 
 2. **Test Voice Input & the Two-Stage Gemini Copilot (`Gemini Chat` drawer on the left)**
-   - **Test Stage 1 (Decisions API Gate):** Send an off-topic message such as `"What is the weather in Tokyo?"` → `gemini-decision-1` blocks it (`≥ 90%` not hardware, `0` output tokens) with a helpful fallback reply before reaching `gemini-4-neon`.
-   - **Test Voice Input + Stage 2 (Live Thinking + Skill Registry):** Click **Voice** (observe the live 10-bar waveform meter), speak `"Add a blue bulb that lights up only when Dino hits a barrier, and add a NeoPixel ring"`, and click **Stop & send** → **Gemini 3 Flash** transcribes the hardware prompt, **Gemini Decisions API** verifies it (`< 90%` not hardware), the **Skill Registry** activates `board-esp32-devkit-v1`, `hardware-components-catalog`, and `spatial-wiring-and-layout`, and **Gemini 4 Neon** streams live thinking while updating the 3D board and firmware.
+   - **Test Stage 1 (Decisions API Gate):** Send an off-topic message such as `"What is the weather in Tokyo?"` → `gemini-decision-1` blocks it (`≥ 75%` not hardware, `0` output tokens) with a helpful fallback reply before reaching `gemini-4-neon`.
+   - **Test Voice Input + Stage 2 (Live Thinking + Skill Registry):** Click **Voice** (observe the live 10-bar waveform meter), speak `"Add a blue bulb that lights up only when Dino hits a barrier, and add a NeoPixel ring"`, and click **Stop & send** → **Gemini 3 Flash** transcribes the hardware prompt, **Gemini Decisions API** verifies it (`< 75%` not hardware), the **Skill Registry** activates `board-esp32-devkit-v1`, `hardware-components-catalog`, and `spatial-wiring-and-layout`, and **Gemini 4 Neon** streams live thinking while updating the 3D board and firmware.
 
 3. **Test Spatial Wire Untangling**
    - Drag two peripherals across the PCB so wires cross each other — the Copilot status strip flags live crossing counts (`N crossings · M cross-PCB`).
@@ -171,7 +171,7 @@ npm start
 | `GEMINI_CHAT_MODEL` | `gemini-4-neon` | Flagship reasoning model for Hardware Copilot SSE |
 | `GEMINI_MODEL` | `gemini-3-flash-preview` | Fast model for BOM advisor & serial traceback debugger |
 | `GEMINI_API_KEY` | *(optional)* | Authenticates Stage 1 **Gemini Decisions API** (`gemini-decision-1`) |
-| `GEMINI_DECISION_CONFIDENCE_THRESHOLD` | `0.9` | Blocks prompts only when `P("not hardware") >= 0.90` |
+| `GEMINI_DECISION_CONFIDENCE_THRESHOLD` | `0.75` | Blocks prompts when `P("not hardware") >= 0.75` |
 
 ---
 
