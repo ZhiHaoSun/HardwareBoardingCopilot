@@ -1,0 +1,1137 @@
+import {
+  ADC1_WIFI_SAFE_GPIOS,
+  BOARD_LENGTH as ESP32_BOARD_LENGTH,
+  BOARD_THICKNESS as ESP32_BOARD_THICKNESS,
+  BOARD_WIDTH as ESP32_BOARD_WIDTH,
+  ESP32_ONBOARD_PARTS,
+  ESP32_PINS,
+  ESP32_PIN_MAP,
+  SAFE_GENERAL_GPIOS,
+  type Esp32PinSpec,
+  type OnboardComponentSpec,
+  type PinCapability,
+} from './esp32Pinout';
+
+export type BoardId = 'esp32' | 'arduino-uno' | 'esp32-s3-box';
+export type BoardPinSpec = Esp32PinSpec;
+
+export interface BoardDefaultPinAssignment {
+  primaryPin: string;
+  secondaryPin?: string;
+}
+
+export interface BoardProfile {
+  id: BoardId;
+  name: string;
+  shortName: string;
+  studioTitle: string;
+  chipLabel: string;
+  pinCountLabel: string;
+  baseCostUsd: number;
+  logicVoltage: string;
+  firmwareLanguage: 'python' | 'cpp';
+  firmwareFilename: 'main.py' | 'sketch.ino';
+  firmwareLabel: string;
+  width: number;
+  length: number;
+  thickness: number;
+  pins: BoardPinSpec[];
+  pinMap: Record<string, BoardPinSpec>;
+  onboardParts: Record<string, OnboardComponentSpec>;
+  i2cSdaPin: string;
+  i2cSclPin: string;
+  power5vPin: string;
+  power3v3Pin: string;
+  gndLeftPin: string;
+  gndRightPin: string;
+  safeGeneralPins: string[];
+  safePwmPins: string[];
+  safeAdcPins: string[];
+  defaultComponentPins: Record<string, BoardDefaultPinAssignment>;
+  lightShowExtraPins: string[];
+}
+
+// ============================================================================
+// ARDUINO UNO R3 (ATmega328P) — Physical Geometry & 28-Pin Header Definition
+// Real Uno R3: 53.3 mm × 68.6 mm. Scaled to 3.9 × 5.4 workbench units so all
+// peripherals sit cleanly around the PCB without overlapping.
+// ============================================================================
+export const UNO_BOARD_WIDTH = 3.9;
+export const UNO_BOARD_LENGTH = 5.4;
+export const UNO_BOARD_THICKNESS = 0.16;
+export const UNO_HEADER_X = 1.72;
+const UNO_PIN_PITCH = 0.254;
+
+function unoPinPos(side: 'left' | 'right', z: number): [number, number, number] {
+  const x = side === 'left' ? -UNO_HEADER_X : UNO_HEADER_X;
+  return [x, UNO_BOARD_THICKNESS / 2 + 0.18, z];
+}
+
+// Left Header: Power block (7 pins) + gap + Analog In block (6 pins)
+// Right Header: High Digital block (8 pins: AREF, GND, D13..D8) + gap + Low Digital block (8 pins: D7..D0)
+const UNO_LEFT_POWER_Z = -1.65;
+const UNO_LEFT_ANALOG_Z = 0.42;
+const UNO_RIGHT_HIGH_Z = -1.98;
+const UNO_RIGHT_LOW_Z = 0.22;
+
+export const ARDUINO_UNO_PINS: BoardPinSpec[] = [
+  // ================= LEFT HEADER: POWER (7 pins) =================
+  {
+    id: 'IOREF',
+    label: 'IOREF',
+    gpio: null,
+    side: 'left',
+    index: 0,
+    position3D: unoPinPos('left', UNO_LEFT_POWER_Z + 0 * UNO_PIN_PITCH),
+    capabilities: ['POWER_5V'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5.0V Ref',
+    description: 'I/O reference voltage pin (5V on Arduino Uno R3) used by shields.',
+  },
+  {
+    id: 'RESET',
+    label: 'RESET',
+    gpio: null,
+    side: 'left',
+    index: 1,
+    position3D: unoPinPos('left', UNO_LEFT_POWER_Z + 1 * UNO_PIN_PITCH),
+    capabilities: ['RESET'],
+    inputOnly: true,
+    strapping: false,
+    voltage: 'Active LOW',
+    description: 'Hardware reset line; pull LOW to restart ATmega328P sketch.',
+  },
+  {
+    id: '3V3',
+    label: '3.3V',
+    gpio: null,
+    side: 'left',
+    index: 2,
+    position3D: unoPinPos('left', UNO_LEFT_POWER_Z + 2 * UNO_PIN_PITCH),
+    capabilities: ['POWER_3V3'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V (50 mA max)',
+    description: 'Onboard LP2985 3.3V regulated rail (safe for OLED, sensors, I2C logic).',
+  },
+  {
+    id: '5V',
+    label: '5V',
+    gpio: null,
+    side: 'left',
+    index: 3,
+    position3D: unoPinPos('left', UNO_LEFT_POWER_Z + 3 * UNO_PIN_PITCH),
+    capabilities: ['POWER_5V'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5.0V (500 mA USB)',
+    description: 'Primary regulated 5V rail for servos, NeoPixel rings, and HC-SR04.',
+  },
+  {
+    id: 'GND_L',
+    label: 'GND',
+    gpio: null,
+    side: 'left',
+    index: 4,
+    position3D: unoPinPos('left', UNO_LEFT_POWER_Z + 4 * UNO_PIN_PITCH),
+    capabilities: ['GND'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '0V',
+    description: 'Common Ground reference (left power header).',
+  },
+  {
+    id: 'GND_L2',
+    label: 'GND',
+    gpio: null,
+    side: 'left',
+    index: 5,
+    position3D: unoPinPos('left', UNO_LEFT_POWER_Z + 5 * UNO_PIN_PITCH),
+    capabilities: ['GND'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '0V',
+    description: 'Secondary Ground reference (left power header).',
+  },
+  {
+    id: 'VIN',
+    label: 'VIN',
+    gpio: null,
+    side: 'left',
+    index: 6,
+    position3D: unoPinPos('left', UNO_LEFT_POWER_Z + 6 * UNO_PIN_PITCH),
+    capabilities: ['POWER_5V'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '7–12V Raw In',
+    description: 'Unregulated external input voltage connected to the barrel jack.',
+  },
+
+  // ================= LEFT HEADER: ANALOG IN (A0–A5) =================
+  {
+    id: 'A0',
+    label: 'A0',
+    gpio: 14,
+    side: 'left',
+    index: 7,
+    position3D: unoPinPos('left', UNO_LEFT_ANALOG_Z + 0 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ADC1', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '0–5V (10-bit ADC)',
+    description: 'Analog Input 0 (0–1023) / Digital D14. Default LDR Light Sensor pin.',
+  },
+  {
+    id: 'A1',
+    label: 'A1',
+    gpio: 15,
+    side: 'left',
+    index: 8,
+    position3D: unoPinPos('left', UNO_LEFT_ANALOG_Z + 1 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ADC1', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '0–5V (10-bit ADC)',
+    description: 'Analog Input 1 (0–1023) / Digital D15. Great for 10kΩ potentiometer.',
+  },
+  {
+    id: 'A2',
+    label: 'A2',
+    gpio: 16,
+    side: 'left',
+    index: 9,
+    position3D: unoPinPos('left', UNO_LEFT_ANALOG_Z + 2 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ADC1', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '0–5V (10-bit ADC)',
+    description: 'Analog Input 2 (0–1023) / Digital D16.',
+  },
+  {
+    id: 'A3',
+    label: 'A3',
+    gpio: 17,
+    side: 'left',
+    index: 10,
+    position3D: unoPinPos('left', UNO_LEFT_ANALOG_Z + 3 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ADC1', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '0–5V (10-bit ADC)',
+    description: 'Analog Input 3 (0–1023) / Digital D17.',
+  },
+  {
+    id: 'A4',
+    label: 'A4 (SDA)',
+    gpio: 18,
+    side: 'left',
+    index: 11,
+    position3D: unoPinPos('left', UNO_LEFT_ANALOG_Z + 4 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ADC1', 'I2C_SDA', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V / I2C SDA',
+    description: 'Hardware Wire I2C SDA (shared bus for OLED, BME280, VL53L0X, BH1750).',
+  },
+  {
+    id: 'A5',
+    label: 'A5 (SCL)',
+    gpio: 19,
+    side: 'left',
+    index: 12,
+    position3D: unoPinPos('left', UNO_LEFT_ANALOG_Z + 5 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ADC1', 'I2C_SCL', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V / I2C SCL',
+    description: 'Hardware Wire I2C SCL (shared clock bus for OLED & I2C sensors).',
+  },
+
+  // ================= RIGHT HEADER: HIGH DIGITAL (GND, D13..D8) =================
+  {
+    id: 'GND_R',
+    label: 'GND',
+    gpio: null,
+    side: 'right',
+    index: 0,
+    position3D: unoPinPos('right', UNO_RIGHT_HIGH_Z + 0 * UNO_PIN_PITCH),
+    capabilities: ['GND'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '0V',
+    description: 'Common Ground reference (right digital header next to D13).',
+  },
+  {
+    id: 'D13',
+    label: 'D13 (LED)',
+    gpio: 13,
+    side: 'right',
+    index: 1,
+    position3D: unoPinPos('right', UNO_RIGHT_HIGH_Z + 1 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'Digital I/O + SPI SCK + onboard LED_BUILTIN (no hardware PWM).',
+  },
+  {
+    id: 'D12',
+    label: 'D12',
+    gpio: 12,
+    side: 'right',
+    index: 2,
+    position3D: unoPinPos('right', UNO_RIGHT_HIGH_Z + 2 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'Digital I/O + SPI MISO (no hardware PWM). Great for Rotary Encoder.',
+  },
+  {
+    id: 'D11',
+    label: '~D11',
+    gpio: 11,
+    side: 'right',
+    index: 3,
+    position3D: unoPinPos('right', UNO_RIGHT_HIGH_Z + 3 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'Hardware PWM (~) via Timer2 + SPI MOSI. Safe for LEDs & actuators.',
+  },
+  {
+    id: 'D10',
+    label: '~D10',
+    gpio: 10,
+    side: 'right',
+    index: 4,
+    position3D: unoPinPos('right', UNO_RIGHT_HIGH_Z + 4 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'Hardware PWM (~) via Timer1 + SPI SS. Default SG90 Servo pin.',
+  },
+  {
+    id: 'D9',
+    label: '~D9',
+    gpio: 9,
+    side: 'right',
+    index: 5,
+    position3D: unoPinPos('right', UNO_RIGHT_HIGH_Z + 5 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'Hardware PWM (~) via Timer1. Default Piezo Ring Bell buzzer pin.',
+  },
+  {
+    id: 'D8',
+    label: 'D8',
+    gpio: 8,
+    side: 'right',
+    index: 6,
+    position3D: unoPinPos('right', UNO_RIGHT_HIGH_Z + 6 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'Safe Digital I/O (no hardware PWM). Default HC-SR04 ECHO pin.',
+  },
+
+  // ================= RIGHT HEADER: LOW DIGITAL (D7..D0) =================
+  {
+    id: 'D7',
+    label: 'D7',
+    gpio: 7,
+    side: 'right',
+    index: 7,
+    position3D: unoPinPos('right', UNO_RIGHT_LOW_Z + 0 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'Safe Digital I/O (no hardware PWM). Default HC-SR04 TRIG pin.',
+  },
+  {
+    id: 'D6',
+    label: '~D6',
+    gpio: 6,
+    side: 'right',
+    index: 8,
+    position3D: unoPinPos('right', UNO_RIGHT_LOW_Z + 1 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'Hardware PWM (~) via Timer0. Ideal for NeoPixel Ring or PWM LEDs.',
+  },
+  {
+    id: 'D5',
+    label: '~D5',
+    gpio: 5,
+    side: 'right',
+    index: 9,
+    position3D: unoPinPos('right', UNO_RIGHT_LOW_Z + 2 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'Hardware PWM (~) via Timer0. Default High-Bright Light Bulb pin.',
+  },
+  {
+    id: 'D4',
+    label: 'D4',
+    gpio: 4,
+    side: 'right',
+    index: 10,
+    position3D: unoPinPos('right', UNO_RIGHT_LOW_Z + 3 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'Safe Digital I/O (no hardware PWM). Default DHT22 1-Wire data pin.',
+  },
+  {
+    id: 'D3',
+    label: '~D3',
+    gpio: 3,
+    side: 'right',
+    index: 11,
+    position3D: unoPinPos('right', UNO_RIGHT_LOW_Z + 4 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'Hardware PWM (~) + External Interrupt INT1. Safe for bulbs & PWM.',
+  },
+  {
+    id: 'D2',
+    label: 'D2',
+    gpio: 2,
+    side: 'right',
+    index: 12,
+    position3D: unoPinPos('right', UNO_RIGHT_LOW_Z + 5 * UNO_PIN_PITCH),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5V Logic',
+    description: 'External Interrupt INT0 + INPUT_PULLUP. Default Push Button pin.',
+  },
+  {
+    id: 'D1',
+    label: 'TX (D1)',
+    gpio: 1,
+    side: 'right',
+    index: 13,
+    position3D: unoPinPos('right', UNO_RIGHT_LOW_Z + 6 * UNO_PIN_PITCH),
+    capabilities: ['UART0', 'GPIO_OUT'],
+    inputOnly: false,
+    strapping: false,
+    uartReserved: true,
+    voltage: '5V UART',
+    description: 'Hardware UART0 TX wired to ATmega16U2 USB Serial bridge. Avoid for peripherals.',
+  },
+  {
+    id: 'D0',
+    label: 'RX (D0)',
+    gpio: 0,
+    side: 'right',
+    index: 14,
+    position3D: unoPinPos('right', UNO_RIGHT_LOW_Z + 7 * UNO_PIN_PITCH),
+    capabilities: ['UART0', 'GPIO_IN'],
+    inputOnly: false,
+    strapping: false,
+    uartReserved: true,
+    voltage: '5V UART',
+    description: 'Hardware UART0 RX wired to ATmega16U2 USB Serial bridge. Avoid for peripherals.',
+  },
+];
+
+export const ARDUINO_UNO_PIN_MAP: Record<string, BoardPinSpec> = Object.fromEntries(
+  ARDUINO_UNO_PINS.map((pin) => [pin.id, pin]),
+);
+
+export const ARDUINO_UNO_ONBOARD_PARTS: Record<string, OnboardComponentSpec> = {
+  atmega328p: {
+    id: 'atmega328p',
+    name: 'ATmega328P-PU 8-Bit AVR MCU',
+    partNumber: 'Microchip ATMEGA328P-PU (DIP-28)',
+    category: '8-Bit AVR Microcontroller',
+    voltage: '5.0V Logic',
+    specs: [
+      '8-Bit AVR RISC @ 16 MHz external crystal',
+      '32 KB Flash · 2 KB SRAM · 1 KB EEPROM',
+      '6× Hardware PWM (~3, ~5, ~6, ~9, ~10, ~11) · 6× 10-bit ADC',
+      'Arduino C++ (.ino) & Optiboot Bootloader',
+    ],
+    description: 'Classic socketed 28-pin DIP microcontroller running your compiled Arduino C++ sketch.',
+  },
+  atmega16u2: {
+    id: 'atmega16u2',
+    name: 'ATmega16U2 USB-to-Serial Bridge',
+    partNumber: 'Microchip ATMEGA16U2-MU',
+    category: 'Serial Bridge',
+    voltage: '5.0V USB',
+    specs: [
+      'USB 2.0 Full-Speed ↔ UART0 (D0 RX / D1 TX)',
+      'Supports WebSerial Monitor @ 115200 baud',
+      'Auto-reset DTR capacitor for sketch upload',
+    ],
+    description: 'Handles USB communication between the browser Serial Monitor and ATmega328P.',
+  },
+  ncp1117: {
+    id: 'ncp1117',
+    name: 'NCP1117ST50 5V Linear Regulator',
+    partNumber: 'ON Semi NCP1117ST50T3G',
+    category: 'Power LDO',
+    voltage: '7–12V In → 5.0V Out',
+    specs: [
+      'Max Output Current: 800 mA (500 mA via USB)',
+      'Auto-switches between USB 5V and DC barrel jack',
+      'Paired with LP2985 3.3V LDO (50 mA)',
+    ],
+    description: 'Regulates external barrel jack input down to clean 5V logic power.',
+  },
+  usb_b: {
+    id: 'usb_b',
+    name: 'USB Type-B Host Port',
+    partNumber: '5V Power + Serial Monitor',
+    category: 'Host Interface',
+    voltage: '5.0V (500 mA polyfuse)',
+    specs: [
+      'Connects physical Arduino Uno R3 to Chrome WebSerial',
+      'Streams Serial.println() telemetry at 115200 baud',
+      'Glows green when live USB or Virtual Arduino is active',
+    ],
+    description: 'Classic full-size USB-B port for power, serial telemetry, and Arduino IDE flashing.',
+  },
+  dc_jack: {
+    id: 'dc_jack',
+    name: '2.1 mm DC Barrel Power Jack',
+    partNumber: '7–12V Center-Positive',
+    category: 'External Power',
+    voltage: '7–12V DC',
+    specs: ['Recommended supply: 9V 1A adapter', 'Reverse-polarity diode protected'],
+    description: 'Powers the Arduino Uno R3 standalone without a USB host cable.',
+  },
+  reset_btn: {
+    id: 'reset_btn',
+    name: 'RESET Hardware Button',
+    partNumber: 'Tactile Reset Switch',
+    category: 'Board Control',
+    voltage: 'Active LOW',
+    specs: ['Pulls ATmega328P RESET pin LOW', 'Restarts setup() and loop() immediately'],
+    description: 'Click in 3D to reset the running simulation or sketch state.',
+  },
+};
+
+const ESP32_DEFAULT_COMPONENT_PINS: Record<string, BoardDefaultPinAssignment> = {
+  'oled-ssd1306': { primaryPin: 'GPIO21', secondaryPin: 'GPIO22' },
+  'oled-sh1106': { primaryPin: 'GPIO21', secondaryPin: 'GPIO22' },
+  'buzzer-passive': { primaryPin: 'GPIO18' },
+  'buzzer-active': { primaryPin: 'GPIO18' },
+  'led-bulb': { primaryPin: 'GPIO19' },
+  'led-ws2812-single': { primaryPin: 'GPIO19' },
+  'button-tactile': { primaryPin: 'GPIO4' },
+  'button-ttp223': { primaryPin: 'GPIO4' },
+  'neopixel-ring': { primaryPin: 'GPIO23' },
+  'sk6812-ring': { primaryPin: 'GPIO23' },
+  'servo-sg90': { primaryPin: 'GPIO25' },
+  'servo-mg90s': { primaryPin: 'GPIO25' },
+  dht22: { primaryPin: 'GPIO26' },
+  'bme280-i2c': { primaryPin: 'GPIO21', secondaryPin: 'GPIO22' },
+  'ultrasonic-hcsr04': { primaryPin: 'GPIO27', secondaryPin: 'GPIO14' },
+  'vl53l0x-tof': { primaryPin: 'GPIO21', secondaryPin: 'GPIO22' },
+  'rotary-encoder': { primaryPin: 'GPIO16', secondaryPin: 'GPIO17' },
+  'pot-10k': { primaryPin: 'GPIO33' },
+  'ldr-sensor': { primaryPin: 'GPIO32' },
+  'bh1750-lux': { primaryPin: 'GPIO21', secondaryPin: 'GPIO22' },
+};
+
+const ARDUINO_UNO_DEFAULT_COMPONENT_PINS: Record<string, BoardDefaultPinAssignment> = {
+  'oled-ssd1306': { primaryPin: 'A4', secondaryPin: 'A5' },
+  'oled-sh1106': { primaryPin: 'A4', secondaryPin: 'A5' },
+  'buzzer-passive': { primaryPin: 'D9' },
+  'buzzer-active': { primaryPin: 'D9' },
+  'led-bulb': { primaryPin: 'D5' },
+  'led-ws2812-single': { primaryPin: 'D5' },
+  'button-tactile': { primaryPin: 'D2' },
+  'button-ttp223': { primaryPin: 'D2' },
+  'neopixel-ring': { primaryPin: 'D6' },
+  'sk6812-ring': { primaryPin: 'D6' },
+  'servo-sg90': { primaryPin: 'D10' },
+  'servo-mg90s': { primaryPin: 'D10' },
+  dht22: { primaryPin: 'D4' },
+  'bme280-i2c': { primaryPin: 'A4', secondaryPin: 'A5' },
+  'ultrasonic-hcsr04': { primaryPin: 'D7', secondaryPin: 'D8' },
+  'vl53l0x-tof': { primaryPin: 'A4', secondaryPin: 'A5' },
+  'rotary-encoder': { primaryPin: 'D12', secondaryPin: 'D13' },
+  'pot-10k': { primaryPin: 'A1' },
+  'ldr-sensor': { primaryPin: 'A0' },
+  'bh1750-lux': { primaryPin: 'A4', secondaryPin: 'A5' },
+};
+
+// ============================================================================
+// ESP32-S3-BOX (ESP32-S3-WROOM-1-N16R8) — 2.4" ILI9342C SPI LCD + Pmod1/Pmod2
+// Built-in LCD: MOSI=6, SCLK=7, CS=5, DC=4, RST=48, BL=45
+// Built-in I2C: SDA=8, SCL=18 (Touch TT21100, IMU ICM-42670, Audio ES8311)
+// ============================================================================
+export const S3BOX_WIDTH = 4.1;
+export const S3BOX_LENGTH = 4.4;
+export const S3BOX_THICKNESS = 0.56;
+export const S3BOX_HEADER_X = 2.18;
+const S3BOX_PIN_PITCH = 0.3;
+
+function s3BoxPinPos(side: 'left' | 'right', index: number, total: number): [number, number, number] {
+  const x = side === 'left' ? -S3BOX_HEADER_X : S3BOX_HEADER_X;
+  const startZ = -((total - 1) * S3BOX_PIN_PITCH) / 2;
+  return [x, 0.22, startZ + index * S3BOX_PIN_PITCH];
+}
+
+export const ESP32_S3_BOX_PINS: BoardPinSpec[] = [
+  // ================= LEFT EXPANSION RAIL: PMOD1 (10 pins) =================
+  {
+    id: '3V3',
+    label: '3V3',
+    gpio: null,
+    side: 'left',
+    index: 0,
+    position3D: s3BoxPinPos('left', 0, 10),
+    capabilities: ['POWER_3V3'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V (500 mA)',
+    description: 'Pmod1 regulated 3.3V supply rail for external sensors and modules.',
+  },
+  {
+    id: 'GPIO9',
+    label: 'IO9 (ADC)',
+    gpio: 9,
+    side: 'left',
+    index: 1,
+    position3D: s3BoxPinPos('left', 1, 10),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ADC1', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod1 SPI/General I/O + Wi-Fi-safe ADC1_CH8 (12-bit). Default LDR Light Sensor pin.',
+  },
+  {
+    id: 'GPIO10',
+    label: 'IO10 (ADC)',
+    gpio: 10,
+    side: 'left',
+    index: 2,
+    position3D: s3BoxPinPos('left', 2, 10),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ADC1', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod1 FSPI CS + Wi-Fi-safe ADC1_CH9 + PWM. Ideal for Potentiometer or LED.',
+  },
+  {
+    id: 'GPIO11',
+    label: 'IO11',
+    gpio: 11,
+    side: 'left',
+    index: 3,
+    position3D: s3BoxPinPos('left', 3, 10),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod1 FSPI MOSI + PWM. Default Passive Piezo Ring Bell buzzer pin.',
+  },
+  {
+    id: 'GPIO12',
+    label: 'IO12',
+    gpio: 12,
+    side: 'left',
+    index: 4,
+    position3D: s3BoxPinPos('left', 4, 10),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod1 FSPI CLK + PWM. Default External High-Bright Light Bulb pin.',
+  },
+  {
+    id: 'GPIO13',
+    label: 'IO13',
+    gpio: 13,
+    side: 'left',
+    index: 5,
+    position3D: s3BoxPinPos('left', 5, 10),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod1 FSPI MISO + PWM + 1-Wire. Default DHT22 / Extra Bulb pin.',
+  },
+  {
+    id: 'GPIO14',
+    label: 'IO14',
+    gpio: 14,
+    side: 'left',
+    index: 6,
+    position3D: s3BoxPinPos('left', 6, 10),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod1 General I/O + Internal Pull-Up. Default External Push Button pin.',
+  },
+  {
+    id: 'GPIO8',
+    label: 'IO8 (SDA)',
+    gpio: 8,
+    side: 'left',
+    index: 7,
+    position3D: s3BoxPinPos('left', 7, 10),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'I2C_SDA', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Shared S3-BOX Hardware I2C SDA bus (Touch, IMU, Codec, external OLED/I2C).',
+  },
+  {
+    id: 'GPIO18',
+    label: 'IO18 (SCL)',
+    gpio: 18,
+    side: 'left',
+    index: 8,
+    position3D: s3BoxPinPos('left', 8, 10),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'I2C_SCL', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Shared S3-BOX Hardware I2C SCL clock bus.',
+  },
+  {
+    id: 'GND_L',
+    label: 'GND',
+    gpio: null,
+    side: 'left',
+    index: 9,
+    position3D: s3BoxPinPos('left', 9, 10),
+    capabilities: ['GND'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '0V',
+    description: 'Pmod1 Common Ground reference.',
+  },
+
+  // ================= RIGHT EXPANSION RAIL: PMOD2 (11 pins) =================
+  {
+    id: '5V',
+    label: '5V VBUS',
+    gpio: null,
+    side: 'right',
+    index: 0,
+    position3D: s3BoxPinPos('right', 0, 11),
+    capabilities: ['POWER_5V'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '5.0V USB-C',
+    description: '5V VBUS rail from USB-C for SG90 Servo, NeoPixel Ring, and HC-SR04.',
+  },
+  {
+    id: 'GPIO38',
+    label: 'IO38',
+    gpio: 38,
+    side: 'right',
+    index: 1,
+    position3D: s3BoxPinPos('right', 1, 11),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod2 Safe General I/O + PWM + RMT. Default NeoPixel Ring / Bulb pin.',
+  },
+  {
+    id: 'GPIO39',
+    label: 'IO39',
+    gpio: 39,
+    side: 'right',
+    index: 2,
+    position3D: s3BoxPinPos('right', 2, 11),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod2 Safe General I/O + PWM. Default SG90 Servo / Bulb pin.',
+  },
+  {
+    id: 'GPIO40',
+    label: 'IO40',
+    gpio: 40,
+    side: 'right',
+    index: 3,
+    position3D: s3BoxPinPos('right', 3, 11),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod2 Safe General I/O + PWM. Default Ultrasonic TRIG pin.',
+  },
+  {
+    id: 'GPIO41',
+    label: 'IO41',
+    gpio: 41,
+    side: 'right',
+    index: 4,
+    position3D: s3BoxPinPos('right', 4, 11),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod2 Safe General I/O + PWM. Default Ultrasonic ECHO pin.',
+  },
+  {
+    id: 'GPIO42',
+    label: 'IO42',
+    gpio: 42,
+    side: 'right',
+    index: 5,
+    position3D: s3BoxPinPos('right', 5, 11),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod2 Safe General I/O + PWM. Default Rotary Encoder CLK pin.',
+  },
+  {
+    id: 'GPIO21',
+    label: 'IO21',
+    gpio: 21,
+    side: 'right',
+    index: 6,
+    position3D: s3BoxPinPos('right', 6, 11),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '3.3V',
+    description: 'Pmod2 Safe General I/O + PWM. Default Rotary Encoder DT pin.',
+  },
+  {
+    id: 'GPIO0',
+    label: 'IO0 (BOOT)',
+    gpio: 0,
+    side: 'right',
+    index: 7,
+    position3D: s3BoxPinPos('right', 7, 11),
+    capabilities: ['GPIO_OUT', 'GPIO_IN', 'PWM', 'ONE_WIRE'],
+    inputOnly: false,
+    strapping: true,
+    strappingNote: 'Strapping pin + Built-in BOOT button: Keep HIGH/floating at reset to boot main.py.',
+    voltage: '3.3V',
+    description: 'Built-in BOOT / Config button (Active LOW). Usable as built-in jump trigger after boot.',
+  },
+  {
+    id: 'GPIO43',
+    label: 'TX0 (43)',
+    gpio: 43,
+    side: 'right',
+    index: 8,
+    position3D: s3BoxPinPos('right', 8, 11),
+    capabilities: ['UART0', 'GPIO_OUT'],
+    inputOnly: false,
+    strapping: false,
+    uartReserved: true,
+    voltage: '3.3V',
+    description: 'ESP32-S3 UART0 TX console pin on Pmod2. Avoid for peripherals to keep debug UART clean.',
+  },
+  {
+    id: 'GPIO44',
+    label: 'RX0 (44)',
+    gpio: 44,
+    side: 'right',
+    index: 9,
+    position3D: s3BoxPinPos('right', 9, 11),
+    capabilities: ['UART0', 'GPIO_IN'],
+    inputOnly: false,
+    strapping: false,
+    uartReserved: true,
+    voltage: '3.3V',
+    description: 'ESP32-S3 UART0 RX console pin on Pmod2. Avoid for peripherals.',
+  },
+  {
+    id: 'GND_R',
+    label: 'GND',
+    gpio: null,
+    side: 'right',
+    index: 10,
+    position3D: s3BoxPinPos('right', 10, 11),
+    capabilities: ['GND'],
+    inputOnly: false,
+    strapping: false,
+    voltage: '0V',
+    description: 'Pmod2 Common Ground reference.',
+  },
+];
+
+export const ESP32_S3_BOX_PIN_MAP: Record<string, BoardPinSpec> = Object.fromEntries(
+  ESP32_S3_BOX_PINS.map((pin) => [pin.id, pin]),
+);
+
+export const ESP32_S3_BOX_ONBOARD_PARTS: Record<string, OnboardComponentSpec> = {
+  s3_lcd: {
+    id: 's3_lcd',
+    name: 'Built-in 2.4" Color SPI LCD',
+    partNumber: 'ILI9342C (320×240 IPS + Capacitive Touch)',
+    category: 'Integrated Display',
+    voltage: '3.3V SPI',
+    specs: [
+      'SPI Bus: MOSI=GPIO6 · SCLK=GPIO7 · CS=GPIO5 · DC=GPIO4',
+      'Reset=GPIO48 · Backlight=GPIO45 (Active HIGH)',
+      'Capacitive Touch TT21100 on I2C (SDA=GPIO8, SCL=GPIO18)',
+      'Renders Dino Arcade & Color Light Show directly on-box',
+    ],
+    description: 'Built-in 2.4-inch IPS display driven directly by self-contained MicroPython SPI code.',
+  },
+  s3_mcu: {
+    id: 's3_mcu',
+    name: 'ESP32-S3-WROOM-1-N16R8 SoC',
+    partNumber: 'Espressif ESP32-S3 Dual-Core AI MCU',
+    category: 'AI Edge MCU + Wireless',
+    voltage: '3.3V Logic',
+    specs: [
+      'Dual-Core Xtensa LX7 @ 240 MHz + Vector AI Instructions',
+      '16 MB Quad SPI Flash · 8 MB Octal PSRAM',
+      '2.4 GHz Wi-Fi + Bluetooth 5 (LE) + Native USB-Serial-JTAG',
+      'Flash MicroPython for ESP32-S3 to run main.py via WebSerial',
+    ],
+    description: 'Main ESP32-S3 processor inside the S3-BOX enclosure with native USB-C REPL support.',
+  },
+  s3_touch_home: {
+    id: 's3_touch_home',
+    name: 'Capacitive Home / Action Button',
+    partNumber: 'Front Bezel Touch Target',
+    category: 'Built-in Input',
+    voltage: '3.3V Touch',
+    specs: ['Click in 3D to jump in Dino Arcade or cycle Light Show modes', 'Paired with physical BOOT (GPIO0) button'],
+    description: 'Signature red-circle touch icon below the 2.4" screen.',
+  },
+  s3_audio: {
+    id: 's3_audio',
+    name: 'ES8311 I2S Audio Codec + Speaker & Dual Mic',
+    partNumber: 'Everest ES8311 + NS4150 Amp',
+    category: 'Voice & Audio Subsystem',
+    voltage: '3.3V / 5V Amp',
+    specs: [
+      'I2S: MCLK=2 · BCLK=17 · WS=47 · DOUT=15 · PA_CTRL=46',
+      'Dual far-field MEMS microphones for wake-word AI',
+      '1W onboard speaker behind top acoustic grille',
+    ],
+    description: 'Built-in voice AI audio hardware inside the ESP32-S3-BOX enclosure.',
+  },
+  s3_usbc: {
+    id: 's3_usbc',
+    name: 'USB-C Native Serial/JTAG Port',
+    partNumber: 'ESP32-S3 Native USB (GPIO 19/20)',
+    category: 'Host Interface',
+    voltage: '5.0V USB-C',
+    specs: [
+      'Direct Chrome WebSerial REPL when MicroPython ESP32-S3 is installed',
+      'Powers 5V VBUS & 3.3V Pmod expansion rails',
+      'Glows green when connected over USB or Virtual S3-BOX',
+    ],
+    description: 'Native USB-C interface for power, flashing, and live serial telemetry.',
+  },
+  s3_reset: {
+    id: 's3_reset',
+    name: 'Side RESET Button',
+    partNumber: 'Hardware Reset Tactile Switch',
+    category: 'Board Control',
+    voltage: 'Active LOW',
+    specs: ['Resets ESP32-S3-BOX runtime', 'Click in 3D to restart the demo'],
+    description: 'Side enclosure hardware reset switch.',
+  },
+};
+
+const ESP32_S3_BOX_DEFAULT_COMPONENT_PINS: Record<string, BoardDefaultPinAssignment> = {
+  'oled-ssd1306': { primaryPin: 'GPIO8', secondaryPin: 'GPIO18' },
+  'oled-sh1106': { primaryPin: 'GPIO8', secondaryPin: 'GPIO18' },
+  'buzzer-passive': { primaryPin: 'GPIO11' },
+  'buzzer-active': { primaryPin: 'GPIO11' },
+  'led-bulb': { primaryPin: 'GPIO12' },
+  'led-ws2812-single': { primaryPin: 'GPIO12' },
+  'button-tactile': { primaryPin: 'GPIO14' },
+  'button-ttp223': { primaryPin: 'GPIO14' },
+  'neopixel-ring': { primaryPin: 'GPIO38' },
+  'sk6812-ring': { primaryPin: 'GPIO38' },
+  'servo-sg90': { primaryPin: 'GPIO39' },
+  'servo-mg90s': { primaryPin: 'GPIO39' },
+  dht22: { primaryPin: 'GPIO13' },
+  'bme280-i2c': { primaryPin: 'GPIO8', secondaryPin: 'GPIO18' },
+  'ultrasonic-hcsr04': { primaryPin: 'GPIO40', secondaryPin: 'GPIO41' },
+  'vl53l0x-tof': { primaryPin: 'GPIO8', secondaryPin: 'GPIO18' },
+  'rotary-encoder': { primaryPin: 'GPIO42', secondaryPin: 'GPIO21' },
+  'pot-10k': { primaryPin: 'GPIO10' },
+  'ldr-sensor': { primaryPin: 'GPIO9' },
+  'bh1750-lux': { primaryPin: 'GPIO8', secondaryPin: 'GPIO18' },
+};
+
+export const BOARD_PROFILES: Record<BoardId, BoardProfile> = {
+  esp32: {
+    id: 'esp32',
+    name: 'ESP32 DevKit V1',
+    shortName: 'ESP32',
+    studioTitle: 'ESP32 Studio',
+    chipLabel: 'ESP32-WROOM-32',
+    pinCountLabel: '30-pin MCU',
+    baseCostUsd: 22.5,
+    logicVoltage: '3.3V',
+    firmwareLanguage: 'python',
+    firmwareFilename: 'main.py',
+    firmwareLabel: 'MicroPython',
+    width: ESP32_BOARD_WIDTH,
+    length: ESP32_BOARD_LENGTH,
+    thickness: ESP32_BOARD_THICKNESS,
+    pins: ESP32_PINS,
+    pinMap: ESP32_PIN_MAP,
+    onboardParts: ESP32_ONBOARD_PARTS,
+    i2cSdaPin: 'GPIO21',
+    i2cSclPin: 'GPIO22',
+    power5vPin: 'VIN',
+    power3v3Pin: '3V3',
+    gndLeftPin: 'GND_L',
+    gndRightPin: 'GND_R',
+    safeGeneralPins: SAFE_GENERAL_GPIOS,
+    safePwmPins: SAFE_GENERAL_GPIOS,
+    safeAdcPins: ADC1_WIFI_SAFE_GPIOS,
+    defaultComponentPins: ESP32_DEFAULT_COMPONENT_PINS,
+    lightShowExtraPins: ['GPIO13', 'GPIO25', 'GPIO26'],
+  },
+  'arduino-uno': {
+    id: 'arduino-uno',
+    name: 'Arduino Uno R3',
+    shortName: 'Arduino Uno',
+    studioTitle: 'Arduino Studio',
+    chipLabel: 'ATmega328P',
+    pinCountLabel: '28-pin AVR',
+    baseCostUsd: 28.5,
+    logicVoltage: '5.0V',
+    firmwareLanguage: 'cpp',
+    firmwareFilename: 'sketch.ino',
+    firmwareLabel: 'Arduino C++',
+    width: UNO_BOARD_WIDTH,
+    length: UNO_BOARD_LENGTH,
+    thickness: UNO_BOARD_THICKNESS,
+    pins: ARDUINO_UNO_PINS,
+    pinMap: ARDUINO_UNO_PIN_MAP,
+    onboardParts: ARDUINO_UNO_ONBOARD_PARTS,
+    i2cSdaPin: 'A4',
+    i2cSclPin: 'A5',
+    power5vPin: '5V',
+    power3v3Pin: '3V3',
+    gndLeftPin: 'GND_L',
+    gndRightPin: 'GND_R',
+    safeGeneralPins: ['D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10', 'D11', 'D12', 'D13', 'A0', 'A1', 'A2', 'A3'],
+    safePwmPins: ['D3', 'D5', 'D6', 'D9', 'D10', 'D11'],
+    safeAdcPins: ['A0', 'A1', 'A2', 'A3', 'A4', 'A5'],
+    defaultComponentPins: ARDUINO_UNO_DEFAULT_COMPONENT_PINS,
+    lightShowExtraPins: ['D6', 'D9', 'D11'],
+  },
+  'esp32-s3-box': {
+    id: 'esp32-s3-box',
+    name: 'ESP32-S3-BOX',
+    shortName: 'S3-BOX',
+    studioTitle: 'S3-BOX Studio',
+    chipLabel: 'ESP32-S3 (N16R8)',
+    pinCountLabel: '2.4" LCD + Pmod',
+    baseCostUsd: 54.9,
+    logicVoltage: '3.3V',
+    firmwareLanguage: 'python',
+    firmwareFilename: 'main.py',
+    firmwareLabel: 'MicroPython (S3)',
+    width: S3BOX_WIDTH,
+    length: S3BOX_LENGTH,
+    thickness: S3BOX_THICKNESS,
+    pins: ESP32_S3_BOX_PINS,
+    pinMap: ESP32_S3_BOX_PIN_MAP,
+    onboardParts: ESP32_S3_BOX_ONBOARD_PARTS,
+    i2cSdaPin: 'GPIO8',
+    i2cSclPin: 'GPIO18',
+    power5vPin: '5V',
+    power3v3Pin: '3V3',
+    gndLeftPin: 'GND_L',
+    gndRightPin: 'GND_R',
+    safeGeneralPins: [
+      'GPIO12',
+      'GPIO13',
+      'GPIO14',
+      'GPIO11',
+      'GPIO10',
+      'GPIO9',
+      'GPIO38',
+      'GPIO39',
+      'GPIO40',
+      'GPIO41',
+      'GPIO42',
+      'GPIO21',
+    ],
+    safePwmPins: [
+      'GPIO12',
+      'GPIO13',
+      'GPIO14',
+      'GPIO11',
+      'GPIO10',
+      'GPIO9',
+      'GPIO38',
+      'GPIO39',
+      'GPIO40',
+      'GPIO41',
+      'GPIO42',
+      'GPIO21',
+    ],
+    safeAdcPins: ['GPIO9', 'GPIO10'],
+    defaultComponentPins: ESP32_S3_BOX_DEFAULT_COMPONENT_PINS,
+    lightShowExtraPins: ['GPIO13', 'GPIO38', 'GPIO39'],
+  },
+};
+
+export const BOARD_LIST: BoardProfile[] = [
+  BOARD_PROFILES.esp32,
+  BOARD_PROFILES['arduino-uno'],
+  BOARD_PROFILES['esp32-s3-box'],
+];
+
+export function getBoardProfile(boardId: BoardId): BoardProfile {
+  return BOARD_PROFILES[boardId] ?? BOARD_PROFILES.esp32;
+}
+
+export function getDefaultPinsForBoard(
+  effectiveId: string,
+  boardId: BoardId,
+  fallbackPrimary: string,
+  fallbackSecondary?: string,
+): BoardDefaultPinAssignment {
+  const profile = getBoardProfile(boardId);
+  return (
+    profile.defaultComponentPins[effectiveId] ?? {
+      primaryPin: fallbackPrimary,
+      secondaryPin: fallbackSecondary,
+    }
+  );
+}
+
+export function isValidPinForBoard(pinId: string | undefined, boardId: BoardId): boolean {
+  if (!pinId) return false;
+  return Boolean(getBoardProfile(boardId).pinMap[pinId]);
+}
+
+export function getBoardCandidatePins(
+  requiredCapability: PinCapability,
+  boardId: BoardId,
+): string[] {
+  const profile = getBoardProfile(boardId);
+  if (requiredCapability === 'I2C_SDA') return [profile.i2cSdaPin];
+  if (requiredCapability === 'I2C_SCL') return [profile.i2cSclPin];
+  if (requiredCapability === 'ADC1') return profile.safeAdcPins;
+  if (requiredCapability === 'PWM') return profile.safePwmPins;
+  return profile.safeGeneralPins;
+}

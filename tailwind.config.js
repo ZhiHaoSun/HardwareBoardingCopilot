@@ -4,19 +4,23 @@ export default {
   theme: {
     extend: {
       colors: {
-        pcb: {
-          bg: '#080c14',
-          panel: '#0f1623',
-          card: '#161f30',
-          border: '#24324a',
-          accent: '#00e5ff',
-          emerald: '#10b981',
-          amber: '#f59e0b',
-          danger: '#ef4444',
+        bench: {
+          canvas: '#0c1210',
+          surface: '#121a17',
+          elevated: '#18231f',
+          hairline: '#25332d',
+          gold: '#e6b34a',
+          goldHover: '#f0c467',
+          ink: '#f0f4f1',
+          muted: '#9fb0a8',
         },
       },
       fontFamily: {
-        mono: ['JetBrains Mono', 'Fira Code', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        sans: ['Space Grotesk', 'system-ui', '-apple-system', 'sans-serif'],
+        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+      },
+      transitionTimingFunction: {
+        studio: 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
     },
   },

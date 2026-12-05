@@ -2,28 +2,74 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Solder-Mask Obsidian & ENIG Immersion Gold Palette */
+  --bg-canvas: #0c1210;
+  --bg-surface: #121a17;
+  --bg-elevated: #18231f;
+  --border-hairline: #25332d;
+  --text-primary: #f0f4f1;
+  --text-muted: #9fb0a8;
+  --accent: #e6b34a;
+  --accent-hover: #f0c467;
+  --accent-ink: #111613;
+  --accent-soft: rgba(230, 179, 74, 0.16);
+
+  /* Strict 3-size body scale (navbar wordmark exempt) */
+  --text-heading: 1.125rem; /* 18px */
+  --text-body: 0.875rem;    /* 14px */
+  --text-sm: 0.8125rem;     /* 13px - strict floor above the fold */
+}
+
 @layer base {
+  html,
+  body {
+    font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-size: 16px;
+  }
+
   * {
     scrollbar-width: thin;
-    scrollbar-color: #24324a #0f1623;
+    scrollbar-color: #2c3d36 #121a17;
   }
+
   *::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
+
   *::-webkit-scrollbar-track {
-    background: #0f1623;
+    background: #121a17;
   }
+
   *::-webkit-scrollbar-thumb {
-    background-color: #24324a;
+    background-color: #2c3d36;
     border-radius: 9999px;
   }
 }
 
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 .studio-grid-bg {
+  background-color: var(--bg-canvas);
   background-image:
-    radial-gradient(circle at 50% 0%, rgba(0, 229, 255, 0.08), transparent 55%),
-    linear-gradient(to right, rgba(36, 50, 74, 0.2) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(36, 50, 74, 0.2) 1px, transparent 1px);
-  background-size: 100% 100%, 32px 32px, 32px 32px;
+    radial-gradient(circle at 50% 0%, rgba(230, 179, 74, 0.06), transparent 52%),
+    linear-gradient(to right, rgba(37, 51, 45, 0.35) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(37, 51, 45, 0.35) 1px, transparent 1px);
+  background-size: 100% 100%, 36px 36px, 36px 36px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
