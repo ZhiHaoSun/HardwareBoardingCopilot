@@ -171,6 +171,17 @@ flowchart LR
 
 ---
 
+## Roadmap
+
+1. **Google Cloud Managed Agents Migration (Vertex AI Agent Engine + ADK):**
+   - Migrate the Express orchestration loop into **Google Managed Agents** with native **Agent Registry** skill binding, persistent multi-session memory across reloads/devices, and built-in **Cloud Trace** & agent evaluations.
+   - Expose deterministic hardware engines (`validate_pins`, `compute_power_budget`, `analyze_wire_crossings`, `optimize_wiring`) as formal managed agent tools so the agent runs a **multi-step self-verifying loop** (catching LDO/USB overloads or crossings and self-correcting *before* mutating the 3D scene).
+   - Split into a **Coordinator + 3 Specialist Sub-Agents**: *Circuit & Spatial Architect* (`gemini-4-neon`), *BOM & Supply Chain Agent* (`googleSearch`), and *Firmware & Serial Debugger* (`RAG Engine`).
+2. **Multimodal Photo / Napkin Sketch → 3D Circuit (`gemini-4-neon` Vision):** Upload a real breadboard photo or hand-drawn wiring sketch to reconstruct the exact 3D board, wiring, and firmware automatically.
+3. **Enterprise 10,000+ SKU Distributor RAG & Live Bidirectional Voice Lab Assistant:** Scale the Vertex AI RAG corpus to full DigiKey/Mouser/Espressif PDF catalogs and add **Gemini Live API** spoken step-by-step physical wiring guidance.
+
+---
+
 ## Local Development & Deployment
 
 ```bash
