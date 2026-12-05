@@ -12,6 +12,8 @@ const app = express();
 const PORT = Number(process.env.PORT || 8080);
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
 const GEMINI_CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || 'gemini-4-neon';
+const GEMINI_STT_MODEL = process.env.GEMINI_STT_MODEL || 'gemini-3-flash-preview';
+const GEMINI_STT_FALLBACK_MODEL = process.env.GEMINI_STT_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const GEMINI_DECISION_API_KEY = process.env.GEMINI_DECISION_API_KEY || GEMINI_API_KEY;
 const GEMINI_DECISION_MODEL = process.env.GEMINI_DECISION_MODEL || 'gemini-decision-1';
@@ -25,7 +27,7 @@ const GOOGLE_CLOUD_LOCATION =
   process.env.GOOGLE_CLOUD_LOCATION || process.env.VERTEX_LOCATION || 'global';
 
 // Prefer Vertex AI for gemini-4-neon when GOOGLE_CLOUD_PROJECT is set so GEMINI_API_KEY
-// can independently power the Gemini Decisions API pre-filter without hijacking Vertex AI.
+// can independently power the Gemini Decisions API pre-filter & STT fallback without hijacking Vertex AI.
 const aiClient = GOOGLE_CLOUD_PROJECT
   ? new GoogleGenAI({
       vertexai: true,
@@ -36,6 +38,8 @@ const aiClient = GOOGLE_CLOUD_PROJECT
     ? new GoogleGenAI({ apiKey: GEMINI_API_KEY })
     : null;
 
+const apiKeyClient = GEMINI_API_KEY ? new GoogleGenAI({ apiKey: GEMINI_API_KEY }) : null;
+
 const aiBackendMode = GOOGLE_CLOUD_PROJECT
   ? `vertex-ai/${GOOGLE_CLOUD_PROJECT}/${GOOGLE_CLOUD_LOCATION}`
   : GEMINI_API_KEY
@@ -43,7 +47,7 @@ const aiBackendMode = GOOGLE_CLOUD_PROJECT
     : 'local-fallback';
 
 app.set('trust proxy', true);
-app.use(express.json({ limit: '512kb' }));
+app.use(express.json({ limit: '8mb' }));
 
 // Lightweight in-memory rate limiter for public Cloud Run Gemini endpoints (30 req / min / IP)
 const rateBucket = new Map();
@@ -73,12 +77,131 @@ app.get('/api/health', (_req, res) => {
     service: 'esp32-programming-studio',
     geminiModel: GEMINI_MODEL,
     geminiChatModel: GEMINI_CHAT_MODEL,
+    geminiSttModel: GEMINI_STT_MODEL,
     geminiConfigured: Boolean(aiClient),
     aiBackendMode,
     decisionApiConfigured: Boolean(GEMINI_DECISION_API_KEY),
     decisionModel: GEMINI_DECISION_MODEL,
     decisionThreshold: GEMINI_DECISION_CONFIDENCE_THRESHOLD,
     timestamp: new Date().toISOString(),
+  });
+});
+
+// 0. Native Multimodal Audio Speech-to-Text (Gemini 3 Flash / 3.5 Flash Lite) tuned for hardware jargon
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/wav',
+  'audio/mpeg',
+  'audio/aac',
+  'audio/flac',
+]);
+
+app.post('/api/gemini/transcribe', geminiRateLimit, async (req, res) => {
+  const {
+    audioBase64 = '',
+    mimeType = 'audio/webm',
+    activeBoardName = 'ESP32 DevKit V1',
+    activeCaseLabel = 'Dino Arcade',
+  } = req.body || {};
+
+  const cleanBase64 = String(audioBase64).replace(/^data:[^;]+;base64,/, '').trim();
+  if (!cleanBase64 || cleanBase64.length < 64) {
+    return res.status(400).json({ error: 'Audio recording is empty.' });
+  }
+  if (cleanBase64.length > 7_500_000) {
+    return res.status(413).json({ error: 'Audio clip is too large (keep recordings under 45 seconds).' });
+  }
+
+  const baseMime = String(mimeType).split(';')[0].trim().toLowerCase();
+  const safeMime = ALLOWED_AUDIO_MIMES.has(baseMime) ? baseMime : 'audio/webm';
+
+  const sttPrompt = [
+    'You are an ultra-accurate speech-to-text transcriber for an interactive 3D hardware programming studio.',
+    `Active board: ${String(activeBoardName).slice(0, 80)}. Active demo: ${String(activeCaseLabel).slice(0, 80)}.`,
+    'Recognize embedded electronics terminology accurately (e.g. ESP32, ESP32-S3-BOX, Arduino Uno R3, GPIO, D3, D5, D6, D9, A0, A4, PWM, I2C, OLED, SSD1306, SH1106, NeoPixel, WS2812B, SG90 servo, DHT22, BME280, HC-SR04 ultrasonic, VL53L0X, LDR, piezo buzzer, light bulb, push button, MicroPython, Dino Arcade, Color Light Show, Jingle Bells, untangle wires).',
+    'Transcribe ONLY audible human speech verbatim in the speaker language (English, Chinese, or mixed).',
+    'CRITICAL: If the audio is silent, background noise only, or has no intelligible speech, set hasSpeech=false and transcript="". Never invent or guess text.',
+  ].join('\n');
+
+  const sttSchema = {
+    type: Type.OBJECT,
+    properties: {
+      hasSpeech: {
+        type: Type.BOOLEAN,
+        description: 'True if intelligible human speech is present in the audio; false if silent or noise-only.',
+      },
+      transcript: {
+        type: Type.STRING,
+        description: 'Exact verbatim transcription of the spoken user request, or empty string if hasSpeech is false.',
+      },
+      language: {
+        type: Type.STRING,
+        description: 'Detected ISO language code (e.g. en, zh, es).',
+      },
+    },
+    required: ['hasSpeech', 'transcript', 'language'],
+  };
+
+  const candidates = [];
+  if (aiClient) {
+    candidates.push({ client: aiClient, model: GEMINI_STT_MODEL });
+  }
+  if (apiKeyClient) {
+    candidates.push({ client: apiKeyClient, model: GEMINI_STT_MODEL });
+    if (GEMINI_STT_FALLBACK_MODEL !== GEMINI_STT_MODEL) {
+      candidates.push({ client: apiKeyClient, model: GEMINI_STT_FALLBACK_MODEL });
+    }
+  }
+
+  if (candidates.length === 0) {
+    return res.status(503).json({
+      error: 'Gemini STT model is not configured on this server.',
+    });
+  }
+
+  const startedAt = Date.now();
+  let lastErr = '';
+  for (const { client, model } of candidates) {
+    try {
+      const response = await client.models.generateContent({
+        model,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { inlineData: { mimeType: safeMime, data: cleanBase64 } },
+              { text: sttPrompt },
+            ],
+          },
+        ],
+        config: {
+          temperature: 0,
+          responseMimeType: 'application/json',
+          responseSchema: sttSchema,
+        },
+      });
+
+      const rawText = response.text || '{}';
+      const parsed = JSON.parse(rawText);
+      const transcript = parsed.hasSpeech ? String(parsed.transcript || '').trim() : '';
+
+      return res.json({
+        hasSpeech: Boolean(parsed.hasSpeech && transcript.length > 0),
+        transcript,
+        language: String(parsed.language || 'en'),
+        model,
+        latencyMs: Date.now() - startedAt,
+      });
+    } catch (err) {
+      lastErr = err?.message || String(err);
+      console.warn(`[transcribe] Model ${model} failed:`, lastErr);
+    }
+  }
+
+  return res.status(502).json({
+    error: `Audio transcription failed: ${lastErr.slice(0, 180)}`,
   });
 });
 

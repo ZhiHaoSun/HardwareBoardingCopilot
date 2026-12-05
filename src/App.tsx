@@ -62,6 +62,7 @@ import {
 } from './components/InventoryBomView';
 import type {
   ChatBoardOperation,
+  ChatSendMeta,
   DecisionGateInfo,
   StudioChatMessage,
 } from './components/GeminiChatPanel';
@@ -481,12 +482,15 @@ export default function App() {
 
   // Apply structured Gemini 4 Neon Chat operations to 3D board layout & firmware code (with live SSE thinking stream)
   const handleSendChatMessage = useCallback(
-    async (text: string) => {
+    async (text: string, meta?: ChatSendMeta) => {
       const now = Date.now();
       const userMsg: StudioChatMessage = {
         id: `u-${now}`,
         role: 'user',
         content: text,
+        inputMode: meta?.inputMode ?? 'text',
+        sttModel: meta?.sttModel,
+        sttLatencyMs: meta?.sttLatencyMs,
       };
       const streamMsgId = `a-${now + 1}`;
       const placeholderMsg: StudioChatMessage = {

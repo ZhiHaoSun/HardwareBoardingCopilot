@@ -17,7 +17,11 @@ import {
 import { Board3D, type HoverTarget } from './Board3D';
 import { Peripherals3D, type SimulationVisualState } from './Peripherals3D';
 import { JumperWires3D } from './JumperWires3D';
-import { GeminiChatPanel, type StudioChatMessage } from './GeminiChatPanel';
+import {
+  GeminiChatPanel,
+  type ChatSendMeta,
+  type StudioChatMessage,
+} from './GeminiChatPanel';
 import type { ActiveComponentView, ComponentBehavior } from '../data/catalog';
 import type { Esp32PinSpec } from '../data/esp32Pinout';
 import type { PinValidationResult } from '../engine/pinValidator';
@@ -100,7 +104,7 @@ interface StudioViewport3DProps {
   onToggleChatOpen: () => void;
   chatMessages: StudioChatMessage[];
   chatBusy: boolean;
-  onSendChatMessage: (text: string) => Promise<void>;
+  onSendChatMessage: (text: string, meta?: ChatSendMeta) => Promise<void>;
   onOpenCodeTab: () => void;
 }
 

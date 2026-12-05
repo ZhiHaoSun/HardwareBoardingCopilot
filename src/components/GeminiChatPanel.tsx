@@ -5,15 +5,25 @@ import {
   ChevronRight,
   Code2,
   GitBranch,
+  Loader2,
+  Mic,
   PanelLeftClose,
   PanelLeftOpen,
   Send,
   Sparkles,
+  Square,
+  X,
 } from 'lucide-react';
 import type { ComponentBehavior } from '../data/catalog';
 import type { BoardCaseId } from '../data/boardCases';
 import { getBoardProfile, type BoardId } from '../data/boardProfiles';
 import type { WireLayoutMetrics } from '../engine/wireLayoutOptimizer';
+
+export interface ChatSendMeta {
+  inputMode?: 'text' | 'voice';
+  sttModel?: string;
+  sttLatencyMs?: number;
+}
 
 export interface ChatBoardOperation {
   action:
@@ -50,6 +60,9 @@ export interface StudioChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  inputMode?: 'text' | 'voice';
+  sttModel?: string;
+  sttLatencyMs?: number;
   thinking?: string;
   streaming?: boolean;
   streamingPhase?: 'thinking' | 'applying';
@@ -69,7 +82,7 @@ interface GeminiChatPanelProps {
   onToggleOpen: () => void;
   messages: StudioChatMessage[];
   busy: boolean;
-  onSendMessage: (text: string) => Promise<void>;
+  onSendMessage: (text: string, meta?: ChatSendMeta) => Promise<void>;
   onOpenCodeTab: () => void;
 }
 
@@ -94,6 +107,33 @@ const STARTER_PROMPTS_BY_CASE: Record<BoardCaseId, string[]> = {
   ],
 };
 
+function pickBestAudioMimeType(): string {
+  if (typeof MediaRecorder === 'undefined') return 'audio/webm';
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+  ];
+  for (const mime of candidates) {
+    if (MediaRecorder.isTypeSupported(mime)) return mime;
+  }
+  return '';
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      const idx = dataUrl.indexOf(',');
+      resolve(idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Failed to read audio recording'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function GeminiChatPanel({
   boardId,
   activeCaseId,
@@ -107,10 +147,56 @@ export function GeminiChatPanel({
   onOpenCodeTab,
 }: GeminiChatPanelProps) {
   const [draft, setDraft] = useState('');
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
+  const [audioLevels, setAudioLevels] = useState<number[]>(() => Array(10).fill(0.15));
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const liveThoughtRef = useRef<HTMLParagraphElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<BlobPart[]>([]);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const peakRmsRef = useRef(0);
+  const startedAtRef = useRef(0);
+  const cancelledRef = useRef(false);
+
   const starterPrompts = STARTER_PROMPTS_BY_CASE[activeCaseId];
   const boardProfile = getBoardProfile(boardId);
+
+  const cleanupAudioHardware = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+    mediaRecorderRef.current = null;
+    setRecording(false);
+    setRecordingSec(0);
+    setAudioLevels(Array(10).fill(0.15));
+  };
+
+  useEffect(() => {
+    return () => {
+      cancelledRef.current = true;
+      cleanupAudioHardware();
+    };
+  }, []);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -121,12 +207,186 @@ export function GeminiChatPanel({
     }
   }, [messages, busy, open]);
 
+  const startVoiceRecording = async () => {
+    if (busy || transcribing || recording) return;
+    setVoiceError(null);
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setVoiceError('Microphone recording is unavailable in this browser.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+      peakRmsRef.current = 0;
+      cancelledRef.current = false;
+      startedAtRef.current = Date.now();
+
+      const mimeType = pickBestAudioMimeType();
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      // Live Web Audio RMS & waveform meter
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          audioCtxRef.current = ctx;
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          const timeBuf = new Float32Array(analyser.fftSize);
+          const freqBuf = new Uint8Array(analyser.frequencyBinCount);
+
+          const tickMeter = () => {
+            analyser.getFloatTimeDomainData(timeBuf);
+            let sumSq = 0;
+            for (let i = 0; i < timeBuf.length; i += 1) {
+              sumSq += timeBuf[i] * timeBuf[i];
+            }
+            const rms = Math.sqrt(sumSq / timeBuf.length);
+            if (rms > peakRmsRef.current) peakRmsRef.current = rms;
+
+            analyser.getByteFrequencyData(freqBuf);
+            const bars: number[] = [];
+            for (let b = 0; b < 10; b += 1) {
+              const val = freqBuf[2 + b * 4] / 255;
+              bars.push(Math.max(0.14, Math.min(1, val * 1.45)));
+            }
+            setAudioLevels(bars);
+            rafRef.current = requestAnimationFrame(tickMeter);
+          };
+          rafRef.current = requestAnimationFrame(tickMeter);
+        }
+      } catch {
+        // Fallback: recording still works without live AudioContext meter
+        peakRmsRef.current = 0.1;
+      }
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        const wasCancelled = cancelledRef.current;
+        const durationMs = Date.now() - startedAtRef.current;
+        const peakRms = peakRmsRef.current;
+        const actualMime = recorder.mimeType || mimeType || 'audio/webm';
+        const chunks = [...audioChunksRef.current];
+        cleanupAudioHardware();
+
+        if (wasCancelled) return;
+        if (durationMs < 350 || chunks.length === 0) {
+          setVoiceError('Recording was too short. Hold and speak your command clearly.');
+          return;
+        }
+        if (peakRms < 0.012) {
+          setVoiceError('No speech detected. Check that your microphone is unmuted.');
+          return;
+        }
+
+        const blob = new Blob(chunks, { type: actualMime });
+        setTranscribing(true);
+        try {
+          const audioBase64 = await blobToBase64(blob);
+          const res = await fetch('/api/gemini/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              audioBase64,
+              mimeType: actualMime,
+              activeBoardName: boardProfile.name,
+              activeCaseLabel,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data?.error || `HTTP ${res.status}`);
+          }
+          const transcript = typeof data?.transcript === 'string' ? data.transcript.trim() : '';
+          if (!data?.hasSpeech || !transcript) {
+            setVoiceError('Could not detect intelligible speech. Try speaking closer to the mic.');
+            return;
+          }
+          setTranscribing(false);
+          await onSendMessage(transcript, {
+            inputMode: 'voice',
+            sttModel: typeof data.model === 'string' ? data.model : 'gemini-3-flash-preview',
+            sttLatencyMs: typeof data.latencyMs === 'number' ? data.latencyMs : undefined,
+          });
+        } catch (err) {
+          setVoiceError(
+            err instanceof Error ? err.message : 'Audio transcription failed. Please try again.',
+          );
+        } finally {
+          setTranscribing(false);
+        }
+      };
+
+      recorder.start(200);
+      setRecording(true);
+      setRecordingSec(0);
+      timerRef.current = window.setInterval(() => {
+        const sec = Math.floor((Date.now() - startedAtRef.current) / 1000);
+        setRecordingSec(sec);
+        if (sec >= 40 && mediaRecorderRef.current?.state === 'recording') {
+          mediaRecorderRef.current.stop();
+        }
+      }, 250);
+    } catch (err) {
+      cleanupAudioHardware();
+      const msg = err instanceof Error ? err.message : String(err);
+      setVoiceError(
+        msg.toLowerCase().includes('denied') || msg.toLowerCase().includes('notallowed')
+          ? 'Microphone access denied. Allow mic permission in browser settings.'
+          : `Microphone error: ${msg}`,
+      );
+    }
+  };
+
+  const stopVoiceRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      mediaRecorderRef.current.stop();
+    } else {
+      cleanupAudioHardware();
+    }
+  };
+
+  const cancelVoiceRecording = () => {
+    cancelledRef.current = true;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      mediaRecorderRef.current.stop();
+    } else {
+      cleanupAudioHardware();
+    }
+  };
+
+  const formatTimer = (sec: number) =>
+    `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const trimmed = draft.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || recording || transcribing) return;
     setDraft('');
-    await onSendMessage(trimmed);
+    await onSendMessage(trimmed, { inputMode: 'text' });
   };
 
   // Collapsed state: minimal left-edge tap handle leaving 3D workbench unobstructed
@@ -245,12 +505,29 @@ export function GeminiChatPanel({
                 <span
                   className={
                     msg.role === 'user'
-                      ? 'font-semibold text-bench-ink'
+                      ? 'inline-flex items-center gap-1.5 font-semibold text-bench-ink'
                       : 'font-semibold text-bench-gold'
                   }
                 >
-                  {msg.role === 'user' ? 'You' : msg.modelLabel || 'Gemini 4 Neon'}
+                  {msg.role === 'user' ? (
+                    <>
+                      {msg.inputMode === 'voice' && (
+                        <Mic className="h-3.5 w-3.5 text-bench-gold" />
+                      )}
+                      <span>You</span>
+                    </>
+                  ) : (
+                    msg.modelLabel || 'Gemini 4 Neon'
+                  )}
                 </span>
+                {msg.role === 'user' && msg.inputMode === 'voice' && (
+                  <span className="font-mono text-[13px] text-bench-muted">
+                    Voice · {msg.sttModel || 'gemini-3-flash-preview'}
+                    {typeof msg.sttLatencyMs === 'number'
+                      ? ` · ${(msg.sttLatencyMs / 1000).toFixed(1)}s`
+                      : ''}
+                  </span>
+                )}
                 {msg.role === 'assistant' && msg.mode && (
                   <span
                     className={
@@ -366,9 +643,68 @@ export function GeminiChatPanel({
         onSubmit={handleSubmit}
         className="border-t border-bench-hairline bg-bench-canvas p-3"
       >
+        {voiceError && (
+          <div className="mb-2 flex items-start justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-[13px] text-rose-200">
+            <span>{voiceError}</span>
+            <button
+              type="button"
+              onClick={() => setVoiceError(null)}
+              aria-label="Dismiss microphone error"
+              className="shrink-0 text-rose-300 hover:text-rose-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {recording && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-rose-500/50 bg-rose-950/35 px-3 py-2 text-[13px]">
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-rose-400" />
+              <span className="font-mono font-medium text-rose-200">
+                {formatTimer(recordingSec)}
+              </span>
+              <div className="flex h-5 items-end gap-0.5" aria-hidden="true">
+                {audioLevels.map((lvl, idx) => (
+                  <span
+                    key={idx}
+                    style={{ height: `${Math.round(lvl * 18)}px` }}
+                    className="w-1 rounded-sm bg-bench-gold transition-[height] duration-75"
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={cancelVoiceRecording}
+                className="text-[13px] font-medium text-bench-muted transition-colors duration-200 ease-studio hover:text-bench-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={stopVoiceRecording}
+                className="inline-flex items-center gap-1 rounded-md bg-rose-500 px-2.5 py-1 text-[13px] font-semibold text-white transition-colors duration-200 ease-studio hover:bg-rose-400"
+              >
+                <Square className="h-3 w-3 fill-current" />
+                Stop &amp; send
+              </button>
+            </div>
+          </div>
+        )}
+
+        {transcribing && (
+          <div className="mb-2 flex items-center gap-2 rounded-lg border border-bench-gold/40 bg-bench-surface px-3 py-2 text-[13px] text-bench-gold">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <span>Transcribing audio with Gemini STT...</span>
+          </div>
+        )}
+
         <textarea
           rows={2}
           value={draft}
+          disabled={recording || transcribing}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -376,19 +712,47 @@ export function GeminiChatPanel({
               void handleSubmit();
             }
           }}
-          placeholder="Ask Gemini to add/edit parts, optimize wire layout, or update code..."
-          className="w-full resize-none rounded-lg border border-bench-hairline bg-bench-surface px-3 py-2 text-sm text-bench-ink placeholder-bench-muted focus:border-bench-gold focus:outline-none"
+          placeholder="Type or tap the mic to ask Gemini to update parts, wires, or code..."
+          className="w-full resize-none rounded-lg border border-bench-hairline bg-bench-surface px-3 py-2 text-sm text-bench-ink placeholder-bench-muted focus:border-bench-gold focus:outline-none disabled:opacity-60"
         />
         <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="text-[13px] text-bench-muted">Enter to send</span>
-          <button
-            type="submit"
-            disabled={busy || !draft.trim()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-bench-gold px-3.5 py-1.5 text-[13px] font-semibold text-[#111613] transition-colors duration-200 ease-studio hover:bg-bench-goldHover disabled:opacity-40"
-          >
-            <Send className="h-3.5 w-3.5" />
-            {busy ? 'Thinking' : 'Send'}
-          </button>
+          <span className="text-[13px] text-bench-muted">
+            {recording ? 'Listening...' : 'Enter to send · Mic for voice'}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (recording) stopVoiceRecording();
+                else void startVoiceRecording();
+              }}
+              disabled={busy || transcribing}
+              aria-label={recording ? 'Stop voice recording' : 'Start voice input'}
+              title={recording ? 'Stop and send voice command' : 'Speak hardware command (Gemini Audio STT)'}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-200 ease-studio disabled:opacity-40 ${
+                recording
+                  ? 'border-rose-500/70 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
+                  : 'border-bench-hairline bg-bench-surface text-bench-ink hover:border-bench-gold/60 hover:text-bench-gold'
+              }`}
+            >
+              {transcribing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-bench-gold" />
+              ) : recording ? (
+                <Square className="h-3.5 w-3.5 fill-current text-rose-400" />
+              ) : (
+                <Mic className="h-3.5 w-3.5 text-bench-gold" />
+              )}
+              <span>{recording ? 'Stop' : 'Voice'}</span>
+            </button>
+            <button
+              type="submit"
+              disabled={busy || recording || transcribing || !draft.trim()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-bench-gold px-3.5 py-1.5 text-[13px] font-semibold text-[#111613] transition-colors duration-200 ease-studio hover:bg-bench-goldHover disabled:opacity-40"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {busy ? 'Thinking' : 'Send'}
+            </button>
+          </div>
         </div>
       </form>
     </aside>
