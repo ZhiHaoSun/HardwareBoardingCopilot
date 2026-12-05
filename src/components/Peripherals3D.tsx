@@ -611,9 +611,9 @@ function PeripheralMesh({
         {component.shortName} ({component.primaryPin})
       </Text>
 
-      {/* 1. OLED DISPLAY (SSD1306 / SH1106) with Live 128x64 Chrome Dino CanvasTexture */}
+      {/* 1. OLED DISPLAY (SSD1306 / SH1106) with Live 128x64 CanvasTexture (tilted toward viewer) */}
       {component.baseId === 'oled-ssd1306' && (
-        <group rotation={[-0.28, -0.25, 0]}>
+        <group rotation={[0.28, -0.25, 0]}>
           {/* Carrier PCB */}
           <mesh castShadow receiveShadow>
             <boxGeometry
