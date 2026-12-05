@@ -50,7 +50,7 @@ Building embedded hardware still forces engineers, makers, and students to stitc
 | **Gemini Decisions API (`gemini-decision-1`)** | **Stage 1 Pre-Flight Relevance Gate (`0` output tokens, ~135 ms):** Evaluates calibrated `P("not hardware")` via `type: "noul"`. Prompts `< 75%` off-topic pass to Gemini 4 Neon; off-topic traffic (`≥ 75%`) is short-circuited with a helpful fallback reply before spending flagship reasoning tokens. |
 | **Google Cloud Agent Registry / Skill Registry (`agentregistry.googleapis.com`)** | **Live Versioned Hardware Knowledge (`STATE_ACTIVE`):** Hosts 5 security-scanned Agent Skills (`private-board-esp32-devkit-v1`, `private-board-arduino-uno-r3`, `private-board-esp32-s3-box`, `private-hardware-components-catalog`, `private-spatial-wiring-and-layout`), synced live on Cloud Run via Metadata Server ADC with automatic local `skills/*/SKILL.md` fallback. |
 | **Vertex AI `gemini-4-neon` (`@google/genai`)** | **Stage 2 Hardware Architect, Spatial Wire Optimizer & Song Composer:** Runs with `ThinkingLevel.MEDIUM` and `includeThoughts: true`, streaming live chain-of-thought reasoning over **SSE (`POST /api/gemini/chat-stream`)** alongside strict `responseSchema` outputs (`operations[]`, `lightShowPattern`, `songConfig`, `updatedCode`). |
-| **Gemini Flash (`gemini-3-flash-preview` / `gemini-3.5-flash-lite`)** | Powers **Hardware-Tuned Voice STT** (`POST /api/gemini/transcribe` with live 10-bar Web Audio waveform & RMS silence gating), **BOM Drop-In Alternative Advisor** (`/api/gemini/suggest-alternative`), and **Serial Traceback Debugger** (`/api/gemini/debug-traceback`). |
+| **Gemini Flash (`gemini-3-flash-preview` / `gemini-3.5-flash-lite`)** | Powers **Hardware-Tuned Voice STT** (`POST /api/gemini/transcribe` with live 10-bar Web Audio waveform & RMS silence gating), **BOM Drop-In Alternative Advisor** (`/api/gemini/suggest-alternative`), and **Serial Traceback Debugger** (`/api/gemini/debug-serial`). |
 | **Google Cloud Run + Artifact Registry** | Single-container Node.js/Express + React/Vite deployment with zero-config ADC for Vertex AI & Agent Registry, plus automatic `https://*.run.app` TLS satisfying Chrome's Secure Context requirement for physical **WebSerial** flashing. |
 
 ### Multi-Model Gemini & Google Cloud Skill Registry Pipeline
@@ -74,7 +74,7 @@ flowchart LR
 
 1. **Live Google Cloud Skill Registry Integration (`agentregistry.googleapis.com` + [`server/skillRegistry.mjs`](./server/skillRegistry.mjs))**
    - Replaces monolithic prompt engineering with 5 versioned, security-scanned Agent Skills hosted in Google Cloud (`GET /api/skills`, `POST /api/skills/sync`) and mirrored in `skills/*/SKILL.md` for zero-downtime local fallback:
-     - `board-esp32-devkit-v1` — ESP32-WROOM-32 pinout, input-only/strapping guardrails, ADC1 Wi-Fi safety, 600 mA 3.3V LDO
+     - `board-esp32-devkit-v1` — ESP32-WROOM-32 pinout, input-only/strapping guardrails, ADC1 Wi-Fi safety, `800 mA` 3.3V / `500 mA` USB power budget
      - `board-arduino-uno-r3` — ATmega328P strict hardware PWM (`~D3/D5/D6/D9/D10/D11`), 50 mA 3.3V LDO limit, `A4/A5` I2C
      - `board-esp32-s3-box` — 2.4" `ILI9342C`/`ST7789` LCD reserved pins, BOX vs BOX-3 `BL`/`RST` differences, Pmod1/Pmod2
      - `hardware-components-catalog` — 10 components + 10 Gemini alternatives, mA current draw, retail pricing, reactive behaviors
@@ -94,11 +94,11 @@ flowchart LR
    - [`src/engine/wireLayoutOptimizer.ts`](./src/engine/wireLayoutOptimizer.ts) computes exact 2D segment-segment intersections (`signalCrossings`), detects wires draped across the MCU (`crossBoardCount`), and feeds live spatial telemetry + header pin geometry into Gemini 4 Neon.
    - Invoking `optimize_wiring` (via chat or the 1-click **Optimize wires** button) balances peripherals across safe left/right header pins in monotonic Z-order for **0 signal crossings**, while [`JumperWires3D.tsx`](./src/components/JumperWires3D.tsx) aligns paired bus terminals (`I2C`, `HC-SR04`, `Rotary`) so harnesses never twist.
 
-5. **3 Real Microcontroller Profiles, Electrical Safety & Physical Flashing**
-   - **ESP32 DevKit V1** (MicroPython `main.py`), **Arduino Uno R3** (Arduino C++ `sketch.ino`), and **ESP32-S3-BOX / BOX-3** (2.4" color SPI LCD auto-detecting BOX `BL=IO45` vs BOX-3 `BL=IO47` & active-HIGH `RST=IO48`).
-   - **Live Power Budget Meter** ([`powerBudget.ts`](./src/engine/powerBudget.ts)) audits `3.3V`, `5V`, and USB host current limits in real time.
+5. **3 Real Microcontroller Profiles, Electrical Safety & Physical / Virtual Flashing**
+   - **ESP32 DevKit V1** (MicroPython `main.py`, `800 mA` 3.3V / `500 mA` USB), **Arduino Uno R3** (Arduino C++ `sketch.ino`, `50 mA` 3.3V LDO / `500 mA` USB), and **ESP32-S3-BOX / BOX-3** (2.4" color SPI LCD auto-detecting BOX `BL=IO45` vs BOX-3 `BL=IO47` & active-HIGH `RST=IO48`, `500 mA` 3.3V / `900 mA` USB-C).
+   - **Live Power Budget Meter** ([`powerBudget.ts`](./src/engine/powerBudget.ts)) audits `3.3V`, `5V`, and USB host current limits in real time, plus **3D Collision Physics** ([`collision3D.ts`](./src/engine/collision3D.ts)) and **Interactive Sensor Sliders** (ambient lux, ultrasonic distance, rotary speed, temperature/humidity).
    - **1-Click Build Pack ZIP** ([`buildPackExporter.ts`](./src/engine/buildPackExporter.ts)) exports firmware + `BOM.csv` (Amazon & Taobao links) + `WIRING_GUIDE.md` + `project.json`.
-   - **Verified WebSerial Raw REPL Flashing** ([`webSerialBridge.ts`](./src/engine/webSerialBridge.ts)) writes `main.py` in 64-byte USB-CDC safe chunks, verifies written byte count (`FLASH_VERIFIED`), and soft-reboots physical MicroPython boards directly from Chrome.
+   - **Verified WebSerial Raw REPL & Virtual Board Mode** ([`webSerialBridge.ts`](./src/engine/webSerialBridge.ts)) writes `main.py` in 64-byte USB-CDC safe chunks, verifies written byte count (`FLASH_VERIFIED`), and soft-reboots physical MicroPython boards (ESP32 DevKit V1 and MicroPython-flashed ESP32-S3-BOX) directly from Chrome/Edge desktop over HTTPS. Physical Arduino Uno R3 connects as a live 115200-baud Serial Monitor (with `sketch.ino` download for `arduino-cli` / Arduino IDE), while **Virtual Board mode** simulates flashing (`main.py` and `avr-gcc`/`avrdude` `sketch.ino`) in-browser with zero hardware.
 
 ---
 
@@ -117,7 +117,7 @@ flowchart LR
 
 4. **Test Spatial Wire Untangling, BOM & Physical Flashing**
    - Drag two peripherals across the PCB so wires cross, then click **Optimize wires** → Gemini 4 Neon untangles the layout to **0 crossings**.
-   - Open **Code & Serial** to inspect synced firmware, export a **Build Pack ZIP**, or click **Connect USB** in Chrome to flash a physical board; open **Bill of Materials** for multi-instance retail pricing, Gemini drop-in swaps, and Amazon/Taobao links.
+   - Open **Code & Serial** to inspect synced firmware (with bidirectional melody & NeoPixel code-to-sim sync), export a **Build Pack ZIP**, or click **Connect USB** in Chrome/Edge desktop to flash an ESP32 / MicroPython S3-BOX (or use **Virtual Board mode** with zero hardware); open **Bill of Materials** for multi-instance retail pricing, Gemini drop-in swaps, and Amazon/Taobao links.
 
 ---
 
@@ -187,10 +187,12 @@ npm run dev
 | :--- | :--- | :--- |
 | `GOOGLE_CLOUD_PROJECT` | *(required for Vertex AI & Skill Registry)* | GCP project hosting Vertex AI `gemini-4-neon` & `agentregistry.googleapis.com` |
 | `GOOGLE_CLOUD_LOCATION` | `global` | Vertex AI location for `gemini-4-neon` |
-| `GEMINI_CHAT_MODEL` | `gemini-4-neon` | Flagship reasoning model for Hardware Copilot SSE |
-| `GEMINI_MODEL` | `gemini-3-flash-preview` | Fast multimodal model for Voice STT, BOM advisor & traceback debugger |
-| `GEMINI_API_KEY` | *(optional)* | Authenticates Stage 1 **Gemini Decisions API** (`gemini-decision-1`) |
+| `GEMINI_CHAT_MODEL` | `gemini-4-neon` | Flagship reasoning model for Hardware Copilot SSE (`POST /api/gemini/chat-stream` & `/api/gemini/chat`) |
+| `GEMINI_MODEL` | `gemini-3-flash-preview` | Fast multimodal model for `vibe-wire`, BOM advisor & `/api/gemini/debug-serial` |
+| `GEMINI_STT_MODEL` | `gemini-3-flash-preview` | Primary speech-to-text model for `/api/gemini/transcribe` (falls back to `GEMINI_STT_FALLBACK_MODEL`, default `gemini-3.5-flash-lite`) |
+| `GEMINI_API_KEY` | *(optional)* | Authenticates Stage 1 **Gemini Decisions API** (`gemini-decision-1`) & API-key fallback (can also be overridden via `GEMINI_DECISION_API_KEY`) |
 | `GEMINI_DECISION_CONFIDENCE_THRESHOLD` | `0.75` | Blocks off-topic prompts when `P("not hardware") >= 0.75` |
+| `GCP_SKILL_REGISTRY_LOCATION` | `global` | Google Cloud Agent Registry region for live `SKILL.md` sync |
 
 ### Deploy to Google Cloud Run
 
