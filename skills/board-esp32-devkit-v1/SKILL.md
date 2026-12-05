@@ -1,10 +1,12 @@
 ---
 name: board-esp32-devkit-v1
 description: Hardware electrical specification, 30-pin header geometry, pin safety rules, power limits, and MicroPython runtime rules for ESP32 DevKit V1 (ESP32-WROOM-32).
-scope: board
-boardId: esp32
-tags: [esp32, micropython, pinout, pwm, i2c, adc1, strapping]
-priority: 100
+license: Apache-2.0
+metadata:
+  scope: board
+  boardId: esp32
+  priority: "100"
+  tags: esp32,micropython,pinout,pwm,i2c,adc1,strapping
 ---
 
 # ESP32 DevKit V1 (30-Pin ESP32-WROOM-32) Specification

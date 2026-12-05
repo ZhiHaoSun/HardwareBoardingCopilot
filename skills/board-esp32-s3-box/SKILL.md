@@ -1,10 +1,12 @@
 ---
 name: board-esp32-s3-box
 description: Hardware electrical specification, built-in 2.4-inch ILI9342C/ST7789 SPI LCD reserved pins, BOX vs BOX-3 backlight/reset differences, Pmod1/Pmod2 pinout, and MicroPython rules for ESP32-S3-BOX.
-scope: board
-boardId: esp32-s3-box
-tags: [esp32-s3-box, esp32-s3, ili9342c, pmod, lcd, micropython]
-priority: 100
+license: Apache-2.0
+metadata:
+  scope: board
+  boardId: esp32-s3-box
+  priority: "100"
+  tags: esp32-s3-box,esp32-s3,ili9342c,pmod,lcd,micropython
 ---
 
 # ESP32-S3-BOX / ESP32-S3-BOX-3 Specification

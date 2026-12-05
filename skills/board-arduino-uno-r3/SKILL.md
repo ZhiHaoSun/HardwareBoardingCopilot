@@ -1,10 +1,12 @@
 ---
 name: board-arduino-uno-r3
 description: Hardware electrical specification, ATmega328P timer/PWM rules, 50 mA 3.3V LDO limit, header geometry, and Arduino C++ rules for Arduino Uno R3.
-scope: board
-boardId: arduino-uno
-tags: [arduino, uno, atmega328p, cpp, pwm, i2c, adc]
-priority: 100
+license: Apache-2.0
+metadata:
+  scope: board
+  boardId: arduino-uno
+  priority: "100"
+  tags: arduino,uno,atmega328p,cpp,pwm,i2c,adc
 ---
 
 # Arduino Uno R3 (ATmega328P) Specification

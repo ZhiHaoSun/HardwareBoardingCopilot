@@ -26,9 +26,10 @@ Prototyping embedded hardware normally requires juggling five disconnected tools
 | **Gemini Decisions API (`gemini-decision-1`)** | **Stage 1 Pre-Flight Relevance Gate (`0` output tokens, ~135 ms):** Evaluates calibrated `P("not hardware")` via `type: "noul"`. Prompts with `< 90%` off-topic confidence pass directly to Gemini 4 Neon; unmistakably irrelevant traffic (`≥ 90%`) is short-circuited with a helpful fallback reply before incurring flagship model tokens. |
 | **Vertex AI `gemini-4-neon` (`@google/genai`)** | **Stage 2 Hardware Architect & Spatial Wire Optimizer:** Runs with `ThinkingLevel.MEDIUM` and `includeThoughts: true`, streaming live chain-of-thought reasoning over **Server-Sent Events (`POST /api/gemini/chat-stream`)** alongside strict `responseSchema` structured operations (`add_instance`, `attach_catalog`, `update_instance`, `remove_instance`, `move_component`, `optimize_wiring`). |
 | **Gemini Flash (`gemini-3-flash-preview` / `gemini-3.5-flash-lite`)** | Powers **Voice Audio Input STT** (`/api/gemini/transcribe` — native multimodal audio transcription tuned for ESP32/Arduino/GPIO/component jargon with Web Audio live waveform meter), **BOM Alternative Advisor** (`/api/gemini/suggest-alternative`), and **Serial Traceback Debugger** (`/api/gemini/debug-traceback`). |
-| **Google Cloud Run + Artifact Registry** | Single-container Node.js/Express + React/Vite deployment with zero-config Vertex AI Application Default Credentials (ADC) and automatic `https://*.run.app` TLS — satisfying Chrome's Secure Context requirement for physical **WebSerial** flashing. |
+| **Google Cloud Agent Registry / Skill Registry (`agentregistry.googleapis.com`)** | **Live Cloud-Hosted Hardware Skills (`STATE_ACTIVE`):** Hosts all 5 versioned Agent Skills (`private-board-esp32-devkit-v1`, `private-board-arduino-uno-r3`, `private-board-esp32-s3-box`, `private-hardware-components-catalog`, `private-spatial-wiring-and-layout`) scanned and served via `agentregistry.googleapis.com`, dynamically synced at runtime on Cloud Run with automatic local `skills/*/SKILL.md` fallback. |
+| **Google Cloud Run + Artifact Registry** | Single-container Node.js/Express + React/Vite deployment with zero-config Vertex AI & Agent Registry Application Default Credentials (ADC) and automatic `https://*.run.app` TLS — satisfying Chrome's Secure Context requirement for physical **WebSerial** flashing. |
 
-### Multi-Model Gemini & Skill Registry Request Pipeline
+### Multi-Model Gemini & Google Cloud Skill Registry Pipeline
 
 ```mermaid
 flowchart LR
@@ -37,7 +38,7 @@ flowchart LR
     STT --> API
     API --> GATE["Stage 1: Gemini Decisions API<br/>gemini-decision-1 · 0 output tokens"]
     GATE -- "P(not hardware) >= 90%" --> BLOCK["Filtered Fallback Reply<br/>Zero traffic to Neon"]
-    GATE -- "P(not hardware) < 90%" --> SKILLS["Hardware Skill Registry<br/>skills/*/SKILL.md<br/>(Board + Components + Spatial)"]
+    GATE -- "P(not hardware) < 90%" --> SKILLS["Google Cloud Skill Registry<br/>agentregistry.googleapis.com<br/>(Board + Components + Spatial)"]
     SKILLS --> NEON["Stage 2: Vertex AI gemini-4-neon<br/>ThinkingLevel.MEDIUM + JSON Schema"]
     NEON -- "SSE event: thought" --> UI["Live Thinking Drawer"]
     NEON -- "SSE event: done (operations[])" --> SCENE["3D PCB + Wire Optimizer +<br/>Power Budget + Synced Firmware"]
@@ -47,14 +48,14 @@ flowchart LR
 
 ## Technical Merit & Engineering Highlights
 
-1. **Modular Hardware Skill Registry (`skills/*/SKILL.md` + [`server/skillRegistry.mjs`](./server/skillRegistry.mjs))**
-   - Replaces monolithic prompt text with 5 structured, inspectable Markdown skill modules (`GET /api/skills`):
+1. **Google Cloud Skill Registry Integration (`agentregistry.googleapis.com` + [`server/skillRegistry.mjs`](./server/skillRegistry.mjs))**
+   - Replaces monolithic prompt text with 5 versioned, security-scanned Agent Skills hosted in **Google Cloud Agent Registry / Skill Registry** (`GET /api/skills`, `POST /api/skills/sync`) and mirrored in `skills/*/SKILL.md` as zero-downtime local fallback:
      - `board-esp32-devkit-v1` (ESP32-WROOM-32 pinout, input-only/strapping guardrails, ADC1 Wi-Fi safety, 600 mA 3.3V LDO)
      - `board-arduino-uno-r3` (ATmega328P strict hardware PWM `~D3/D5/D6/D9/D10/D11`, 50 mA 3.3V LDO limit, `A4/A5` I2C)
      - `board-esp32-s3-box` (2.4" `ILI9342C`/`ST7789` LCD reserved pins, BOX vs BOX-3 `BL`/`RST` differences, Pmod1/Pmod2)
      - `hardware-components-catalog` (10 components + 10 Gemini alternatives, mA power draw, retail pricing, reactive behaviors)
      - `spatial-wiring-and-layout` (2D crossing elimination, left/right rail balancing, monotonic Z-ordering)
-   - Dynamically activates only the relevant board + component (+ spatial) skills per request and surfaces loaded skill badges directly in the Copilot UI.
+   - Cloud Run authenticates via Metadata Server ADC, downloads active skill revisions (`?alt=media`) with a zero-dependency Node `zlib` ZIP extractor, injects only the active board + catalog (+ spatial) skills per turn, and displays loaded skill badges directly in the Copilot UI.
 
 2. **Voice Audio Input with Hardware-Tuned Gemini STT (`POST /api/gemini/transcribe`)**
    - Built-in **Voice** button in [`GeminiChatPanel.tsx`](./src/components/GeminiChatPanel.tsx) captures browser microphone audio via `MediaRecorder` with a live 10-bar Web Audio `AnalyserNode` waveform meter and client-side RMS silence gating.
@@ -67,12 +68,12 @@ flowchart LR
    - [`src/engine/wireLayoutOptimizer.ts`](./src/engine/wireLayoutOptimizer.ts) computes exact 2D segment-segment intersections (`signalCrossings`), detects cross-PCB wires draped across the MCU (`crossBoardCount`), and feeds live spatial telemetry + left/right header geometry (`boardPinGeometry`) into Gemini 4 Neon.
    - Invoking `optimize_wiring` (via chat or the 1-click **Optimize wires** button) balances movable peripherals across safe left/right header pins (respecting PWM/ADC/I2C/strapping constraints) and arranges components monotonically by pin Z-coordinate for **0 signal crossings**, while [`JumperWires3D.tsx`](./src/components/JumperWires3D.tsx) aligns paired bus terminals (`I2C`, `HC-SR04`, `Rotary`) so wires never twist.
 
-3. **3 Real Microcontroller Profiles with Electrical Guardrails**
+5. **3 Real Microcontroller Profiles with Electrical Guardrails**
    - **ESP32 DevKit V1** (30-pin PCB, MicroPython `main.py`, input-only `GPIO34–39` & strapping pin protection, I2C `GPIO21/22`).
    - **Arduino Uno R3** (ATmega328P, Arduino C++ `sketch.ino`, strict hardware PWM `~D3/D5/D6/D9/D10/D11`, I2C `A4/A5`, 50 mA 3.3V LDO audit).
    - **ESP32-S3-BOX / BOX-3** (2.4" `ILI9342C`/`ST7789` built-in SPI LCD auto-detecting BOX `BL=IO45` vs BOX-3 `BL=IO47` & active-HIGH `RST=IO48`, touch + Pmod1/Pmod2 expansion).
 
-4. **Real-Time Electrical Safety, Export & Physical Flashing**
+6. **Real-Time Electrical Safety, Export & Physical Flashing**
    - **Live Power Budget Meter** ([`src/engine/powerBudget.ts`](./src/engine/powerBudget.ts)): Computes per-rail mA draw (`3.3V`, `5V`, USB total) and warns on regulator or USB overloads.
    - **1-Click Build Pack ZIP** ([`src/engine/buildPackExporter.ts`](./src/engine/buildPackExporter.ts)): Pure-TypeScript zero-dependency ZIP containing firmware (`main.py` / `sketch.ino`), `BOM.csv` (with Amazon & Taobao links), pin-by-pin `WIRING_GUIDE.md`, and `project.json`.
    - **Verified WebSerial Raw REPL Flashing** ([`src/engine/webSerialBridge.ts`](./src/engine/webSerialBridge.ts)): Verifies `raw REPL` handshake, writes `main.py` in 64-byte USB-CDC safe chunks, confirms flash byte size (`FLASH_VERIFIED`), and soft-reboots.

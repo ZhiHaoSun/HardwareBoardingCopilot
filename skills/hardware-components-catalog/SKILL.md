@@ -1,9 +1,11 @@
 ---
 name: hardware-components-catalog
 description: Complete electrical characteristics, protocols, power draw (mA), retail BOM pricing, Gemini swap alternatives, and reactive 3D behaviors for all 10 supported studio components.
-scope: components
-tags: [components, catalog, sensors, actuators, power, behaviors, bom, alternatives]
-priority: 90
+license: Apache-2.0
+metadata:
+  scope: components
+  priority: "90"
+  tags: components,catalog,sensors,actuators,power,behaviors,bom,alternatives
 ---
 
 # Hardware Components Catalog & Reactive Behavior Rules

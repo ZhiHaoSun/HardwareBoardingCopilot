@@ -1,9 +1,11 @@
 ---
 name: spatial-wiring-and-layout
 description: Planar 3D workbench wire-routing rules, 2D crossing elimination, left/right pin-header balancing, and spatial layout optimization for Gemini 4 Neon.
-scope: spatial
-tags: [wiring, layout, crossings, untangle, spatial, routing, organize, tidy]
-priority: 85
+license: Apache-2.0
+metadata:
+  scope: spatial
+  priority: "85"
+  tags: wiring,layout,crossings,untangle,spatial,routing,organize,tidy
 ---
 
 # Spatial Wire Layout & Anti-Crossing Optimization Rules

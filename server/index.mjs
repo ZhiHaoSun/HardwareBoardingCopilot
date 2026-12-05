@@ -73,6 +73,7 @@ function geminiRateLimit(req, res, next) {
 
 // Health check endpoint for Cloud Run & smoke tests
 app.get('/api/health', (_req, res) => {
+  const skillStatus = skillRegistry.getStatus();
   res.json({
     status: 'ok',
     service: 'esp32-programming-studio',
@@ -85,15 +86,27 @@ app.get('/api/health', (_req, res) => {
     decisionModel: GEMINI_DECISION_MODEL,
     decisionThreshold: GEMINI_DECISION_CONFIDENCE_THRESHOLD,
     skillRegistryCount: skillRegistry.getCount(),
+    skillRegistrySource: skillStatus.source,
+    skillRegistrySyncedAt: skillStatus.lastSyncedAt,
+    skillRegistryError: skillStatus.lastSyncError,
     registeredSkills: skillRegistry.listMetadata().map((s) => s.name),
     timestamp: new Date().toISOString(),
   });
 });
 
-// Inspect registered hardware specification skills (Board specs, Component catalog, Spatial wiring)
+// Inspect registered hardware specification skills (live Google Cloud Agent Registry + local fallback)
 app.get('/api/skills', (_req, res) => {
   res.json({
-    count: skillRegistry.getCount(),
+    ...skillRegistry.getStatus(),
+    skills: skillRegistry.listMetadata(),
+  });
+});
+
+// Force-refresh hardware specification skills from Google Cloud Agent Registry / Skill Registry
+app.post('/api/skills/sync', async (_req, res) => {
+  const status = await skillRegistry.syncFromGoogleCloud({ force: true });
+  res.json({
+    ...status,
     skills: skillRegistry.listMetadata(),
   });
 });
@@ -1563,4 +1576,6 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(
     `[esp32-programming-studio] Listening on http://0.0.0.0:${PORT} (AI: ${aiBackendMode}, Chat: ${GEMINI_CHAT_MODEL})`,
   );
+  // Sync live active skills from Google Cloud Agent Registry / Skill Registry in the background
+  void skillRegistry.syncFromGoogleCloud();
 });
