@@ -7,6 +7,8 @@ import { skillRegistry } from './skillRegistry.mjs';
 import { runGoogleSearchGrounding } from './grounding.mjs';
 import { contextCacheManager } from './contextCache.mjs';
 import { ragEngine } from './ragEngine.mjs';
+import { managedAgentClient } from './managedAgent.mjs';
+import { runFirmwareSandboxAudit } from './firmwareSandbox.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -98,6 +100,12 @@ app.get('/api/health', (_req, res) => {
     registeredSkills: skillRegistry.listMetadata().map((s) => s.name),
     contextCache: contextCacheManager.getStatus(),
     ragEngine: ragEngine.getStatus(),
+    managedAgent: managedAgentClient.getStatus(),
+    firmwareSandbox: {
+      isolatedProcess: true,
+      envStripped: true,
+      nonExecutingStaticAst: true,
+    },
     timestamp: new Date().toISOString(),
   });
 });
@@ -174,6 +182,27 @@ app.post('/api/rag/retrieve', geminiRateLimit, async (req, res) => {
     topK: Math.min(6, Math.max(1, Number(topK) || 3)),
   });
   return res.json(result);
+});
+
+// Managed Agent Runtime status endpoint (Google Cloud Vertex AI Agent Engine)
+app.get('/api/agent/status', (_req, res) => {
+  res.json(managedAgentClient.getStatus());
+});
+
+// Isolated Firmware Build & Security Audit Sandbox (stripped-env subprocess AST & pin safety check)
+app.post('/api/firmware/audit', geminiRateLimit, async (req, res) => {
+  const { code = '', boardId = 'esp32', language = null } = req.body || {};
+  if (!String(code || '').trim()) {
+    return res.status(400).json({ error: 'Firmware code is required for sandbox audit.' });
+  }
+  try {
+    const report = await runFirmwareSandboxAudit({ code, boardId, language });
+    return res.json(report);
+  } catch (err) {
+    return res.status(500).json({
+      error: `Sandbox audit failed: ${err?.message || String(err)}`,
+    });
+  }
 });
 
 // 0. Native Multimodal Audio Speech-to-Text (Gemini 3 Flash / 3.5 Flash Lite) tuned for hardware jargon
@@ -1249,6 +1278,69 @@ app.post('/api/gemini/chat-stream', geminiRateLimit, async (req, res) => {
       : null;
   const dynamicContentsWithRag = [ragPromptBlock, ctx.dynamicTurnPrompt].filter(Boolean).join('\n\n');
 
+  // Stage 2A: Route through Google Cloud Managed Agent Runtime (Vertex AI Agent Engine) when configured
+  if (managedAgentClient.isConfigured()) {
+    sendEvent('meta', {
+      mode: 'live',
+      model: GEMINI_CHAT_MODEL,
+      agentRuntime: 'vertex-ai-agent-engine',
+      thinkingLevel: 'MEDIUM',
+      decisionGate,
+      activeSkills: ctx.activeSkills,
+      ragContext: ragContextSummary,
+    });
+
+    const managedRes = await managedAgentClient.streamCopilotTurn({
+      userId: req.ip || 'studio-user',
+      message: ctx.cleanMsg,
+      boardContext: {
+        boardId: ctx.activeBoardId,
+        boardName: ctx.boardName,
+        activeCase: ctx.activeCase,
+        boardState: ctx.boardState,
+        wireAnalysis: ctx.wireAnalysis,
+        activeSkills: ctx.activeSkills,
+        ragContext: ragContextSummary,
+      },
+      onThoughtDelta: (delta) => sendEvent('thought', { delta }),
+      onStatusPhase: (phase) => sendEvent('status', { phase }),
+    });
+
+    if (managedRes?.parsed) {
+      const updatedCode =
+        typeof managedRes.parsed.updatedCode === 'string' &&
+        managedRes.parsed.updatedCode.trim().length > 20
+          ? managedRes.parsed.updatedCode
+          : null;
+      const firmwareAudit = updatedCode
+        ? await runFirmwareSandboxAudit({ code: updatedCode, boardId: ctx.activeBoardId }).catch(() => null)
+        : null;
+      sendEvent('done', {
+        mode: 'live',
+        model: GEMINI_CHAT_MODEL,
+        agentRuntime: 'vertex-ai-agent-engine',
+        agentSessionId: managedRes.sessionId,
+        thinkingLevel: 'MEDIUM',
+        decisionGate,
+        activeSkills: ctx.activeSkills,
+        ragContext: ragContextSummary,
+        thinking:
+          managedRes.thinking ||
+          `Managed Agent Runtime evaluated ${ctx.boardName} constraints and generated structured hardware actions.`,
+        reply:
+          managedRes.parsed.reply ||
+          `Updated the 3D ${ctx.boardName} layout and ${ctx.firmwareFilename}.`,
+        operations: Array.isArray(managedRes.parsed.operations) ? managedRes.parsed.operations : [],
+        lightShowPattern: managedRes.parsed.lightShowPattern || null,
+        songConfig: managedRes.parsed.songConfig || null,
+        updatedCode,
+        firmwareAudit,
+      });
+      res.end();
+      return;
+    }
+  }
+
   if (aiClient) {
     for (const modelName of ctx.modelsToTry) {
       let thoughtText = '';
@@ -1399,6 +1491,55 @@ app.post('/api/gemini/chat', geminiRateLimit, async (req, res) => {
         }
       : null;
   const dynamicContentsWithRag = [ragPromptBlock, ctx.dynamicTurnPrompt].filter(Boolean).join('\n\n');
+
+  // Stage 2A: Route through Google Cloud Managed Agent Runtime (Vertex AI Agent Engine) when configured
+  if (managedAgentClient.isConfigured()) {
+    const managedRes = await managedAgentClient.streamCopilotTurn({
+      userId: req.ip || 'studio-user',
+      message: ctx.cleanMsg,
+      boardContext: {
+        boardId: ctx.activeBoardId,
+        boardName: ctx.boardName,
+        activeCase: ctx.activeCase,
+        boardState: ctx.boardState,
+        wireAnalysis: ctx.wireAnalysis,
+        activeSkills: ctx.activeSkills,
+        ragContext: ragContextSummary,
+      },
+    });
+
+    if (managedRes?.parsed) {
+      const updatedCode =
+        typeof managedRes.parsed.updatedCode === 'string' &&
+        managedRes.parsed.updatedCode.trim().length > 20
+          ? managedRes.parsed.updatedCode
+          : null;
+      const firmwareAudit = updatedCode
+        ? await runFirmwareSandboxAudit({ code: updatedCode, boardId: ctx.activeBoardId }).catch(() => null)
+        : null;
+      return res.json({
+        mode: 'live',
+        model: GEMINI_CHAT_MODEL,
+        agentRuntime: 'vertex-ai-agent-engine',
+        agentSessionId: managedRes.sessionId,
+        thinkingLevel: 'MEDIUM',
+        decisionGate,
+        activeSkills: ctx.activeSkills,
+        ragContext: ragContextSummary,
+        thinking:
+          managedRes.thinking ||
+          `Managed Agent Runtime evaluated ${ctx.boardName} constraints and generated structured hardware actions.`,
+        reply:
+          managedRes.parsed.reply ||
+          `Updated the 3D ${ctx.boardName} layout and ${ctx.firmwareFilename}.`,
+        operations: Array.isArray(managedRes.parsed.operations) ? managedRes.parsed.operations : [],
+        lightShowPattern: managedRes.parsed.lightShowPattern || null,
+        songConfig: managedRes.parsed.songConfig || null,
+        updatedCode,
+        firmwareAudit,
+      });
+    }
+  }
 
   if (aiClient) {
     for (const modelName of ctx.modelsToTry) {

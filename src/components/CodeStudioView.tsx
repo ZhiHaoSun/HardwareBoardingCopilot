@@ -8,6 +8,8 @@ import {
   Package,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Terminal,
   Trash2,
@@ -33,6 +35,34 @@ export interface GeminiDebugDiagnosis {
   groundingLoading?: boolean;
 }
 
+export interface FirmwareAuditFinding {
+  severity: 'error' | 'warning' | 'info';
+  category: 'syntax' | 'security' | 'electrical' | 'secrets';
+  line: number;
+  rule: string;
+  message: string;
+}
+
+export interface FirmwareSandboxAuditReport {
+  verdict: 'pass' | 'warn' | 'blocked';
+  syntaxValid: boolean;
+  boardId: string;
+  language: string;
+  lineCount: number;
+  errorCount: number;
+  warningCount: number;
+  checksRun: string[];
+  findings: FirmwareAuditFinding[];
+  sandbox: {
+    isolatedProcess: boolean;
+    envStripped: boolean;
+    nonExecutingStaticAst: boolean;
+    engine: string;
+    timeoutMs: number;
+    durationMs: number;
+  };
+}
+
 interface CodeStudioViewProps {
   boardId: BoardId;
   code: string;
@@ -43,8 +73,11 @@ interface CodeStudioViewProps {
   flashing: boolean;
   debugDiagnosis: GeminiDebugDiagnosis | null;
   debugBusy: boolean;
+  sandboxAudit: FirmwareSandboxAuditReport | null;
+  sandboxAuditBusy: boolean;
   onCodeChange: (nextCode: string) => void;
   onResyncCode: () => void;
+  onRunSandboxAudit: () => void;
   onConnectHardware: () => void;
   onConnectSimulated: () => void;
   onDisconnectSerial: () => void;
@@ -66,8 +99,11 @@ export function CodeStudioView({
   flashing,
   debugDiagnosis,
   debugBusy,
+  sandboxAudit,
+  sandboxAuditBusy,
   onCodeChange,
   onResyncCode,
+  onRunSandboxAudit,
   onConnectHardware,
   onConnectSimulated,
   onDisconnectSerial,
@@ -164,6 +200,16 @@ export function CodeStudioView({
             </button>
             <button
               type="button"
+              onClick={onRunSandboxAudit}
+              disabled={sandboxAuditBusy}
+              title="Build-check and security-audit firmware inside an isolated stripped-env sandbox subprocess"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-bench-hairline bg-bench-elevated px-3 py-1.5 text-[13px] font-medium text-sky-300 transition-colors duration-200 ease-studio hover:border-sky-400/60 hover:text-sky-200 disabled:opacity-45"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
+              {sandboxAuditBusy ? 'Auditing...' : 'Sandbox audit'}
+            </button>
+            <button
+              type="button"
               onClick={onExportBuildPack}
               title="Download ZIP with firmware, BOM.csv, pin-by-pin WIRING_GUIDE.md, and power audit"
               className="inline-flex items-center gap-1.5 rounded-lg border border-bench-hairline bg-bench-elevated px-3 py-1.5 text-[13px] font-medium text-bench-ink transition-colors duration-200 ease-studio hover:border-bench-gold/60 hover:text-bench-gold"
@@ -190,6 +236,46 @@ export function CodeStudioView({
             </button>
           </div>
         </div>
+
+        {/* Isolated Sandbox Build & Security Audit Strip */}
+        {sandboxAudit && (
+          <div
+            className={`border-b border-bench-hairline px-4 py-2.5 text-[13px] ${
+              sandboxAudit.verdict === 'blocked'
+                ? 'bg-rose-950/40 text-rose-200'
+                : sandboxAudit.verdict === 'warn'
+                  ? 'bg-amber-950/35 text-amber-200'
+                  : 'bg-emerald-950/30 text-emerald-200'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                {sandboxAudit.verdict === 'pass' ? (
+                  <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                ) : (
+                  <ShieldAlert className="h-4 w-4 text-rose-400" />
+                )}
+                Sandbox build &amp; security audit: {sandboxAudit.verdict.toUpperCase()}
+                {sandboxAudit.syntaxValid ? ' · Syntax valid' : ' · Syntax error'}
+              </span>
+              <span className="font-mono text-[12px] text-bench-muted">
+                {sandboxAudit.sandbox.engine} · isolated env · {sandboxAudit.sandbox.durationMs} ms
+              </span>
+            </div>
+            {sandboxAudit.findings.length > 0 && (
+              <ul className="mt-1.5 space-y-1 font-mono text-[12px]">
+                {sandboxAudit.findings.slice(0, 5).map((f, idx) => (
+                  <li
+                    key={idx}
+                    className={f.severity === 'error' ? 'text-rose-300' : 'text-amber-300'}
+                  >
+                    L{f.line} [{f.category}/{f.rule}]: {f.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         <div className="min-h-0 flex-1 bg-[#0b100e]">
           {editorFailed ? (

@@ -62,7 +62,11 @@ import {
 } from './engine/audioEngine';
 import { WebSerialBridge, type SerialConnectionMode } from './engine/webSerialBridge';
 import { StudioViewport3D } from './components/StudioViewport3D';
-import { CodeStudioView, type GeminiDebugDiagnosis } from './components/CodeStudioView';
+import {
+  CodeStudioView,
+  type FirmwareSandboxAuditReport,
+  type GeminiDebugDiagnosis,
+} from './components/CodeStudioView';
 import {
   InventoryBomView,
   type GeminiAlternativeAdvice,
@@ -127,6 +131,8 @@ export default function App() {
   const [loadingAdviceId, setLoadingAdviceId] = useState<string | null>(null);
   const [debugDiagnosis, setDebugDiagnosis] = useState<GeminiDebugDiagnosis | null>(null);
   const [debugBusy, setDebugBusy] = useState(false);
+  const [sandboxAudit, setSandboxAudit] = useState<FirmwareSandboxAuditReport | null>(null);
+  const [sandboxAuditBusy, setSandboxAuditBusy] = useState(false);
 
   // Detached, non-blocking helper for Vertex AI Google Search Grounding (never blocks UI actions)
   const requestGroundingAsync = useCallback(
@@ -1340,9 +1346,46 @@ export default function App() {
     await serialBridgeRef.current?.disconnect();
   };
 
+  const handleRunSandboxAudit = useCallback(
+    async (codeOverride?: string): Promise<FirmwareSandboxAuditReport | null> => {
+      setSandboxAuditBusy(true);
+      try {
+        const res = await fetch('/api/firmware/audit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code: codeOverride ?? activeCode,
+            boardId: activeBoardId,
+            language: activeBoardId === 'arduino-uno' ? 'arduino-cpp' : 'micropython',
+          }),
+        });
+        if (!res.ok) return null;
+        const report = (await res.json()) as FirmwareSandboxAuditReport;
+        setSandboxAudit(report);
+        appendLog(
+          `[sandbox] Firmware build & security audit (${report.sandbox.engine}, ${report.sandbox.durationMs}ms): ${report.verdict.toUpperCase()} (${report.errorCount} errors, ${report.warningCount} warnings)`,
+        );
+        return report;
+      } catch (err) {
+        appendLog(`[sandbox] Audit skipped: ${String(err)}`);
+        return null;
+      } finally {
+        setSandboxAuditBusy(false);
+      }
+    },
+    [activeCode, activeBoardId, appendLog],
+  );
+
   const handleFlashCode = async () => {
     setFlashing(true);
     try {
+      const audit = await handleRunSandboxAudit(activeCode);
+      if (audit && audit.verdict === 'blocked') {
+        appendLog(
+          '[error] Flash halted by isolated security sandbox — resolve syntax/security/electrical errors above before flashing.',
+        );
+        return;
+      }
       await serialBridgeRef.current?.flashFirmware(activeCode, activeBoardId);
     } finally {
       setFlashing(false);
@@ -1749,8 +1792,17 @@ export default function App() {
             flashing={flashing}
             debugDiagnosis={debugDiagnosis}
             debugBusy={debugBusy}
-            onCodeChange={(next) => setCustomCode(next)}
-            onResyncCode={() => setCustomCode(null)}
+            sandboxAudit={sandboxAudit}
+            sandboxAuditBusy={sandboxAuditBusy}
+            onCodeChange={(next) => {
+              setCustomCode(next);
+              setSandboxAudit(null);
+            }}
+            onResyncCode={() => {
+              setCustomCode(null);
+              setSandboxAudit(null);
+            }}
+            onRunSandboxAudit={() => void handleRunSandboxAudit()}
             onConnectHardware={handleConnectHardware}
             onConnectSimulated={handleConnectSimulated}
             onDisconnectSerial={handleDisconnectSerial}

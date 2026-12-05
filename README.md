@@ -54,9 +54,11 @@ Building embedded hardware still forces engineers, makers, and students to stitc
 | **Vertex AI Grounding with Google Search (`tools: [{ googleSearch: {} }]`)** | **Async Non-Blocking Fact & Price Grounding (`POST /api/gemini/grounding`):** Runs out-of-band after primary Copilot, BOM, and Serial Debugger responses render—hydrating clickable Google Search datasheet, errata, and live retail pricing citations (`groundingMetadata.groundingChunks`) with 10-minute caching and zero UI blocking. |
 | **Vertex AI Context Caching (`server/contextCache.mjs`)** | **Explicit + Implicit Prefix Caching (`GET /api/cache/status`):** Separates static board specs & Skill Registry instructions into a deterministic prefix for automatic Vertex AI implicit KV caching while warming explicit 1-hour `aiClient.caches.create(...)` caches in the background and tracking `cachedContentTokenCount` hits. |
 | **Vertex AI RAG Engine (`server/ragEngine.mjs`)** | **3-Tier Datasheet & Errata Retrieval (`GET /api/rag/status`, `POST /api/rag/retrieve`):** Queries managed Vertex AI RAG Engine (`:retrieveContexts` via `VERTEX_RAG_CORPUS`) → Vertex AI `text-embedding-005` vector retrieval over [`datasheets/hardware-rag-corpus.json`](./datasheets/hardware-rag-corpus.json) (16 curated electrical/errata chunks) → sub-2ms lexical fallback. |
+| **Vertex AI Managed Agent Runtime (`server/managedAgent.mjs` + `agents/hardware_copilot_agent.py`)** | **Managed Agent Engine Integration (`GET /api/agent/status`):** Routes Gemini Copilot turns through Google Cloud's Managed Agent Runtime (`:streamQuery` / `:query` with managed sessions when `VERTEX_AGENT_ENGINE_RESOURCE` is configured) backed by an ADK agent definition with hardware verification tools, falling back cleanly to direct Vertex AI `gemini-4-neon`. |
+| **Isolated Firmware Build & Security Audit Sandbox (`server/firmwareSandbox.mjs`)** | **Pre-Flash Security & Syntax Sandbox (`POST /api/firmware/audit`):** Validates MicroPython (`python3 -I -B` non-executing AST compiler) and Arduino C++ (`node --disallow-code-generation-from-strings`) inside an ephemeral, stripped-environment child process (zero host/GCP secrets exposed, 3s timeout) to block unsafe `eval`/`exec`/filesystem calls, hardcoded secrets, and dangerous pin/PWM errors before flashing. |
 | **Google Cloud Run + Artifact Registry** | Single-container Node.js/Express + React/Vite deployment with zero-config ADC for Vertex AI & Agent Registry, plus automatic `https://*.run.app` TLS satisfying Chrome's Secure Context requirement for physical **WebSerial** flashing. |
 
-### Multi-Model Gemini, Skill Registry, RAG & Caching Pipeline
+### Multi-Model Gemini, Managed Agent, Skill Registry, RAG & Sandbox Pipeline
 
 ```mermaid
 flowchart LR
@@ -67,9 +69,10 @@ flowchart LR
     GATE -- "P(not hardware) >= 75%" --> BLOCK["Filtered Fallback Reply<br/>Zero traffic to Neon"]
     GATE -- "P(not hardware) < 75%" --> SKILLS["Google Cloud Skill Registry +<br/>Vertex AI RAG Engine (Datasheets)"]
     SKILLS --> CACHE["Vertex AI Context Cache<br/>(Explicit + Implicit Prefix)"]
-    CACHE --> NEON["Stage 2: Vertex AI gemini-4-neon<br/>ThinkingLevel.MEDIUM + JSON Schema"]
+    CACHE --> NEON["Stage 2: Managed Agent Runtime /<br/>Vertex AI gemini-4-neon (SSE Thinking)"]
     NEON -- "SSE event: thought" --> UI["Live Thinking Drawer"]
     NEON -- "SSE event: done (ops + songConfig)" --> SCENE["3D PCB + Wire Optimizer +<br/>Live Piezo/OLED + Synced Firmware"]
+    SCENE --> SANDBOX["Isolated Firmware Audit Sandbox<br/>POST /api/firmware/audit<br/>(Stripped-Env AST + Pin Safety)"]
     SCENE -. "Async non-blocking<br/>POST /api/gemini/grounding" .-> GS["Vertex AI Google Search Grounding<br/>Live Datasheet & Price Citations"]
 ```
 
@@ -171,17 +174,6 @@ flowchart LR
 
 ---
 
-## Roadmap
-
-1. **Google Cloud Managed Agents Migration (Vertex AI Agent Engine + ADK):**
-   - Migrate the Express orchestration loop into **Google Managed Agents** with native **Agent Registry** skill binding, persistent multi-session memory across reloads/devices, and built-in **Cloud Trace** & agent evaluations.
-   - Expose deterministic hardware engines (`validate_pins`, `compute_power_budget`, `analyze_wire_crossings`, `optimize_wiring`) as formal managed agent tools so the agent runs a **multi-step self-verifying loop** (catching LDO/USB overloads or crossings and self-correcting *before* mutating the 3D scene).
-   - Split into a **Coordinator + 3 Specialist Sub-Agents**: *Circuit & Spatial Architect* (`gemini-4-neon`), *BOM & Supply Chain Agent* (`googleSearch`), and *Firmware & Serial Debugger* (`RAG Engine`).
-2. **Multimodal Photo / Napkin Sketch → 3D Circuit (`gemini-4-neon` Vision):** Upload a real breadboard photo or hand-drawn wiring sketch to reconstruct the exact 3D board, wiring, and firmware automatically.
-3. **Enterprise 10,000+ SKU Distributor RAG & Live Bidirectional Voice Lab Assistant:** Scale the Vertex AI RAG corpus to full DigiKey/Mouser/Espressif PDF catalogs and add **Gemini Live API** spoken step-by-step physical wiring guidance.
-
----
-
 ## Local Development & Deployment
 
 ```bash
@@ -209,6 +201,9 @@ npm run dev
 | `GEMINI_API_KEY` | *(optional)* | Authenticates Stage 1 **Gemini Decisions API** (`gemini-decision-1`) & API-key fallback (can also be overridden via `GEMINI_DECISION_API_KEY`) |
 | `GEMINI_DECISION_CONFIDENCE_THRESHOLD` | `0.75` | Blocks off-topic prompts when `P("not hardware") >= 0.75` |
 | `GCP_SKILL_REGISTRY_LOCATION` | `global` | Google Cloud Agent Registry region for live `SKILL.md` sync |
+| `VERTEX_AGENT_ENGINE_RESOURCE` | *(optional)* | Vertex AI Managed Agent Engine resource (`projects/.../locations/.../reasoningEngines/...`) for Gemini Copilot runtime |
+| `VERTEX_RAG_CORPUS` | *(optional)* | Managed Vertex AI RAG Engine corpus resource (`projects/.../locations/.../ragCorpora/...`) |
+| `VERTEX_EXPLICIT_CACHE_ENABLED` | `true` | Enables background 1-hour explicit Vertex AI context cache warming alongside implicit prefix caching |
 
 ### Deploy to Google Cloud Run
 

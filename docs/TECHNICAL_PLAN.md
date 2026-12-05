@@ -158,15 +158,7 @@ Defined in [`src/data/catalog.ts`](../src/data/catalog.ts) and rendered interact
 - **Phase 4 (Spatial Wiring & Maker Export):** ✅ 2D crossing analyzer, planar 0-crossing layout optimizer, non-twisting wire harnesses, live `3.3V`/`5V`/USB Power Budget Meter, itemized multi-instance BOM with Amazon/Taobao links, and 1-click Build Pack ZIP.
 - **Phase 5 (Multi-Model Gemini Stack):** ✅ Stage 1 `gemini-decision-1` relevance gate (`75%` threshold, 0 output tokens), Stage 2 Vertex AI `gemini-4-neon` SSE live Thinking + structured operations & `songConfig`, and `gemini-3-flash-preview` Voice STT with live 10-bar waveform + BOM & Traceback advisors.
 - **Phase 6 (Google Cloud Skill Registry, Grounding, Context Cache & RAG):** ✅ All 5 hardware skills security-scanned & `STATE_ACTIVE` on `agentregistry.googleapis.com` (synced live on Cloud Run), async non-blocking **Vertex AI Grounding with Google Search** (`POST /api/gemini/grounding`), **Vertex AI Context Caching** (`server/contextCache.mjs`), and 3-tier **Vertex AI RAG Engine** (`server/ragEngine.mjs` + `datasheets/hardware-rag-corpus.json`).
-
-### Future Roadmap (Post-Hackathon)
-- **Phase 7 — Google Cloud Managed Agents (Vertex AI Agent Engine + ADK):**
-  - Move the agent loop from Express into **Google Managed Agents** with persistent cross-session memory, native binding to the 5 `STATE_ACTIVE` **Agent Registry** skills, and built-in **Cloud Trace** / agent evaluations.
-  - Register `validate_pins`, `compute_power_budget`, `analyze_wire_crossings`, `optimize_wiring`, `rag_retrieve`, and `google_search` as managed agent tools for an **autonomous multi-step self-verifying loop** (automatically resolving pin conflicts or 3.3V/5V regulator overloads before replying).
-  - Decompose into a **Coordinator + 3 Specialist Sub-Agents**: *Circuit & Spatial Architect* (`gemini-4-neon`), *BOM Sourcing Agent* (`googleSearch`), and *Serial Traceback Debugger* (`RAG Engine`).
-- **Phase 8 — Multimodal Vision (`Photo / Sketch → 3D Circuit`) & Bidirectional Voice:**
-  - Add image upload/paste to Gemini Copilot so `gemini-4-neon` reconstructs physical breadboard photos or napkin sketches directly into the 3D studio.
-  - Scale Vertex AI RAG Engine to 10,000+ distributor SKUs/PDF datasheets and add **Gemini Live API** hands-free spoken wiring guidance.
+- **Phase 7 (Managed Agent Runtime & Isolated Firmware Audit Sandbox):** ✅ Implemented **Vertex AI Managed Agent Runtime** adapter ([`server/managedAgent.mjs`](../server/managedAgent.mjs) + ADK agent definition [`agents/hardware_copilot_agent.py`](../agents/hardware_copilot_agent.py) + `GET /api/agent/status`) and **Isolated Firmware Build & Security Audit Sandbox** ([`server/firmwareSandbox.mjs`](../server/firmwareSandbox.mjs) + `POST /api/firmware/audit` running stripped-env `python3 -I -B` AST / `node --disallow-code-generation-from-strings` checks wired into **Code & Serial** pre-flash gating).
 
 ---
 
