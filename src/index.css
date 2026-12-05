@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #24324a #0f1623;
+  }
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  *::-webkit-scrollbar-track {
+    background: #0f1623;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: #24324a;
+    border-radius: 9999px;
+  }
+}
+
+.studio-grid-bg {
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(0, 229, 255, 0.08), transparent 55%),
+    linear-gradient(to right, rgba(36, 50, 74, 0.2) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(36, 50, 74, 0.2) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+}
