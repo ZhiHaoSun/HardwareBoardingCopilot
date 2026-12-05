@@ -577,6 +577,7 @@ export default function App() {
           mode?: 'live' | 'local-fallback' | 'filtered';
           model?: string;
           decisionGate?: DecisionGateInfo | null;
+          activeSkills?: string[];
           thinking?: string;
           reply?: string;
           operations?: ChatBoardOperation[];
@@ -628,6 +629,9 @@ export default function App() {
                           parsed.decisionGate && typeof parsed.decisionGate === 'object'
                             ? (parsed.decisionGate as DecisionGateInfo)
                             : m.decisionGate,
+                        activeSkills: Array.isArray(parsed.activeSkills)
+                          ? (parsed.activeSkills as string[])
+                          : m.activeSkills,
                       }
                     : m,
                 ),
@@ -1038,6 +1042,7 @@ export default function App() {
                   modelLabel: data.model || m.modelLabel,
                   mode: data.mode || m.mode,
                   decisionGate: data.decisionGate ?? m.decisionGate,
+                  activeSkills: data.activeSkills ?? m.activeSkills,
                   appliedSummary,
                   codeUpdated,
                 }

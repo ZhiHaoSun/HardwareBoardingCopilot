@@ -69,6 +69,7 @@ export interface StudioChatMessage {
   modelLabel?: string;
   mode?: 'live' | 'local-fallback' | 'filtered';
   decisionGate?: DecisionGateInfo | null;
+  activeSkills?: string[];
   appliedSummary?: string[];
   codeUpdated?: boolean;
 }
@@ -565,6 +566,12 @@ export function GeminiChatPanel({
                           : `Decision API passed (${(msg.decisionGate.offTopicProbability * 100).toFixed(1)}% not hardware < ${(msg.decisionGate.threshold * 100).toFixed(0)}%)`}
                       </span>
                       <span>{msg.decisionGate.outputTokens} out tok</span>
+                    </div>
+                  )}
+
+                  {msg.activeSkills && msg.activeSkills.length > 0 && (
+                    <div className="truncate font-mono text-[13px] text-bench-muted" title={msg.activeSkills.join(', ')}>
+                      Skills: {msg.activeSkills.join(' · ')}
                     </div>
                   )}
 

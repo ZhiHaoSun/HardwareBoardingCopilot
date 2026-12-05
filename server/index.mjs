@@ -3,6 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { skillRegistry } from './skillRegistry.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -83,7 +84,17 @@ app.get('/api/health', (_req, res) => {
     decisionApiConfigured: Boolean(GEMINI_DECISION_API_KEY),
     decisionModel: GEMINI_DECISION_MODEL,
     decisionThreshold: GEMINI_DECISION_CONFIDENCE_THRESHOLD,
+    skillRegistryCount: skillRegistry.getCount(),
+    registeredSkills: skillRegistry.listMetadata().map((s) => s.name),
     timestamp: new Date().toISOString(),
+  });
+});
+
+// Inspect registered hardware specification skills (Board specs, Component catalog, Spatial wiring)
+app.get('/api/skills', (_req, res) => {
+  res.json({
+    count: skillRegistry.getCount(),
+    skills: skillRegistry.listMetadata(),
   });
 });
 
@@ -465,6 +476,15 @@ function buildHardwareChatContext(body) {
     `Leave updatedCode empty ("") when standard operations fully describe the firmware so the studio auto-generates clean synced ${firmwareLabel} (${firmwareFilename}); only provide full updatedCode if the user requests custom ${firmwareLabel} logic beyond the standard behaviors.`,
   ].join('\n');
 
+  const activeBoardId = activeBoard?.id || 'esp32';
+  const activatedSkills = skillRegistry.selectForChat({
+    boardId: activeBoardId,
+    message: cleanMsg,
+    wireAnalysis,
+  });
+  const activeSkills = activatedSkills.map((s) => s.name);
+  const skillsContext = skillRegistry.formatPromptContext(activatedSkills);
+
   const recentHistory = (Array.isArray(history) ? history : [])
     .slice(-6)
     .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.content || '').slice(0, 400)}`)
@@ -472,7 +492,8 @@ function buildHardwareChatContext(body) {
 
   const promptText = [
     systemPrompt,
-    `Active Board: ${boardName} (id=${activeBoard?.id || 'esp32'}, firmware=${firmwareLabel} ${firmwareFilename})`,
+    skillsContext,
+    `Active Board: ${boardName} (id=${activeBoardId}, firmware=${firmwareLabel} ${firmwareFilename})`,
     activeCase
       ? `Active Demo Project: ${activeCase.label} (id=${activeCase.id})${
           activeCase.lightShowPattern ? `, current lightShowPattern=${activeCase.lightShowPattern}` : ''
@@ -630,6 +651,7 @@ function buildHardwareChatContext(body) {
     occupiedPins,
     pickFreeSafePin,
     promptText,
+    activeSkills,
     schema,
     modelsToTry,
   };
@@ -1011,6 +1033,7 @@ app.post('/api/gemini/chat-stream', geminiRateLimit, async (req, res) => {
           model: modelName,
           thinkingLevel: 'MEDIUM',
           decisionGate,
+          activeSkills: ctx.activeSkills,
         });
 
         const stream = await aiClient.models.generateContentStream({
@@ -1049,6 +1072,7 @@ app.post('/api/gemini/chat-stream', geminiRateLimit, async (req, res) => {
           model: modelName,
           thinkingLevel: 'MEDIUM',
           decisionGate,
+          activeSkills: ctx.activeSkills,
           thinking:
             thoughtText.trim() ||
             `Evaluated ${ctx.boardName} pin constraints and mapped "${ctx.cleanMsg}" to board operations and ${ctx.firmwareLabel} logic.`,
@@ -1075,12 +1099,13 @@ app.post('/api/gemini/chat-stream', geminiRateLimit, async (req, res) => {
     model: fallback.model,
     thinkingLevel: fallback.thinkingLevel,
     decisionGate,
+    activeSkills: ctx.activeSkills,
   });
   for (const line of fallback.thinking.split('\n')) {
     sendEvent('thought', { delta: `${line}\n` });
   }
   sendEvent('status', { phase: 'applying' });
-  sendEvent('done', { ...fallback, decisionGate });
+  sendEvent('done', { ...fallback, decisionGate, activeSkills: ctx.activeSkills });
   res.end();
 });
 
@@ -1133,6 +1158,7 @@ app.post('/api/gemini/chat', geminiRateLimit, async (req, res) => {
           model: modelName,
           thinkingLevel: 'MEDIUM',
           decisionGate,
+          activeSkills: ctx.activeSkills,
           thinking:
             thoughtText ||
             `Evaluated ${ctx.boardName} pin constraints and mapped "${ctx.cleanMsg}" to board operations and ${ctx.firmwareLabel} logic.`,

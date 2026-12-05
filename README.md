@@ -28,14 +28,17 @@ Prototyping embedded hardware normally requires juggling five disconnected tools
 | **Gemini Flash (`gemini-3-flash-preview` / `gemini-3.5-flash-lite`)** | Powers **Voice Audio Input STT** (`/api/gemini/transcribe` — native multimodal audio transcription tuned for ESP32/Arduino/GPIO/component jargon with Web Audio live waveform meter), **BOM Alternative Advisor** (`/api/gemini/suggest-alternative`), and **Serial Traceback Debugger** (`/api/gemini/debug-traceback`). |
 | **Google Cloud Run + Artifact Registry** | Single-container Node.js/Express + React/Vite deployment with zero-config Vertex AI Application Default Credentials (ADC) and automatic `https://*.run.app` TLS — satisfying Chrome's Secure Context requirement for physical **WebSerial** flashing. |
 
-### Two-Stage Gemini Request Pipeline
+### Multi-Model Gemini & Skill Registry Request Pipeline
 
 ```mermaid
 flowchart LR
-    U["User Prompt in 3D Studio"] --> API["Express SSE Endpoint<br/>POST /api/gemini/chat-stream"]
+    U["Text or Voice Input<br/>(Mic + Live Waveform)"] --> STT["Gemini Audio STT<br/>gemini-3-flash-preview<br/>POST /api/gemini/transcribe"]
+    U --> API["Express SSE Endpoint<br/>POST /api/gemini/chat-stream"]
+    STT --> API
     API --> GATE["Stage 1: Gemini Decisions API<br/>gemini-decision-1 · 0 output tokens"]
     GATE -- "P(not hardware) >= 90%" --> BLOCK["Filtered Fallback Reply<br/>Zero traffic to Neon"]
-    GATE -- "P(not hardware) < 90%" --> NEON["Stage 2: Vertex AI gemini-4-neon<br/>ThinkingLevel.MEDIUM + JSON Schema"]
+    GATE -- "P(not hardware) < 90%" --> SKILLS["Hardware Skill Registry<br/>skills/*/SKILL.md<br/>(Board + Components + Spatial)"]
+    SKILLS --> NEON["Stage 2: Vertex AI gemini-4-neon<br/>ThinkingLevel.MEDIUM + JSON Schema"]
     NEON -- "SSE event: thought" --> UI["Live Thinking Drawer"]
     NEON -- "SSE event: done (operations[])" --> SCENE["3D PCB + Wire Optimizer +<br/>Power Budget + Synced Firmware"]
 ```
@@ -44,10 +47,23 @@ flowchart LR
 
 ## Technical Merit & Engineering Highlights
 
-1. **Live Streaming Gemini 4 Thinking (SSE)**
+1. **Modular Hardware Skill Registry (`skills/*/SKILL.md` + [`server/skillRegistry.mjs`](./server/skillRegistry.mjs))**
+   - Replaces monolithic prompt text with 5 structured, inspectable Markdown skill modules (`GET /api/skills`):
+     - `board-esp32-devkit-v1` (ESP32-WROOM-32 pinout, input-only/strapping guardrails, ADC1 Wi-Fi safety, 600 mA 3.3V LDO)
+     - `board-arduino-uno-r3` (ATmega328P strict hardware PWM `~D3/D5/D6/D9/D10/D11`, 50 mA 3.3V LDO limit, `A4/A5` I2C)
+     - `board-esp32-s3-box` (2.4" `ILI9342C`/`ST7789` LCD reserved pins, BOX vs BOX-3 `BL`/`RST` differences, Pmod1/Pmod2)
+     - `hardware-components-catalog` (10 components + 10 Gemini alternatives, mA power draw, retail pricing, reactive behaviors)
+     - `spatial-wiring-and-layout` (2D crossing elimination, left/right rail balancing, monotonic Z-ordering)
+   - Dynamically activates only the relevant board + component (+ spatial) skills per request and surfaces loaded skill badges directly in the Copilot UI.
+
+2. **Voice Audio Input with Hardware-Tuned Gemini STT (`POST /api/gemini/transcribe`)**
+   - Built-in **Voice** button in [`GeminiChatPanel.tsx`](./src/components/GeminiChatPanel.tsx) captures browser microphone audio via `MediaRecorder` with a live 10-bar Web Audio `AnalyserNode` waveform meter and client-side RMS silence gating.
+   - Transcribes embedded jargon (`ESP32-S3-BOX`, `GPIO13`, `SSD1306`, `NeoPixel`, `SG90`, `DHT22`, `PWM`, `I2C`) using **`gemini-3-flash-preview`** (with `gemini-3.5-flash-lite` fallback) and pipes transcripts straight into the Decisions API → Gemini 4 Neon pipeline.
+
+3. **Live Streaming Gemini 4 Thinking (SSE)**
    - [`server/index.mjs`](./server/index.mjs) streams progressive `event: meta`, `event: thought`, `event: status`, and `event: done` frames directly from `aiClient.models.generateContentStream(...)` into [`GeminiChatPanel.tsx`](./src/components/GeminiChatPanel.tsx), letting users watch Gemini reason about GPIO capabilities, crossing wire pairs, and reactive behaviors in real time.
 
-2. **Planar Spatial Wire-Routing & Anti-Crossing Optimizer**
+4. **Planar Spatial Wire-Routing & Anti-Crossing Optimizer**
    - [`src/engine/wireLayoutOptimizer.ts`](./src/engine/wireLayoutOptimizer.ts) computes exact 2D segment-segment intersections (`signalCrossings`), detects cross-PCB wires draped across the MCU (`crossBoardCount`), and feeds live spatial telemetry + left/right header geometry (`boardPinGeometry`) into Gemini 4 Neon.
    - Invoking `optimize_wiring` (via chat or the 1-click **Optimize wires** button) balances movable peripherals across safe left/right header pins (respecting PWM/ADC/I2C/strapping constraints) and arranges components monotonically by pin Z-coordinate for **0 signal crossings**, while [`JumperWires3D.tsx`](./src/components/JumperWires3D.tsx) aligns paired bus terminals (`I2C`, `HC-SR04`, `Rotary`) so wires never twist.
 
@@ -69,9 +85,9 @@ flowchart LR
    - Switch between **Dino Arcade** (press `Space` or click the 3D Push Button to jump with Web Audio piezo chirp, OLED animation, and bulb sync), **Color Light Show** (4 multi-color PWM bulbs + OLED visualizer in `CHASE`/`SPARKLE`/`STROBE`/`BREATHE`), and **Christmas Jingle Bells** (~5s melody + pixel-art Christmas tree + beat-synced bulbs).
    - Switch target boards in the top-left selector (**ESP32 DevKit V1**, **Arduino Uno R3**, **ESP32-S3-BOX**) and watch pins, 3D hardware meshes, power budgets, and firmware (`main.py` ↔ `sketch.ino`) remap automatically.
 
-2. **Test the Two-Stage Gemini Copilot (`Gemini Chat` drawer on the left)**
+2. **Test Voice Input & the Two-Stage Gemini Copilot (`Gemini Chat` drawer on the left)**
    - **Test Stage 1 (Decisions API Gate):** Send an off-topic message such as `"What is the weather in Tokyo?"` → `gemini-decision-1` blocks it (`≥ 90%` not hardware, `0` output tokens) with a helpful fallback reply before reaching `gemini-4-neon`.
-   - **Test Stage 2 (Live Thinking + Circuit Mutation):** Send `"Add a blue bulb that lights up only when Dino hits a barrier"` or `"Build a traffic light"` → watch `gemini-decision-1` pass it (`< 90%` not hardware) and `gemini-4-neon` stream live thinking while adding the 3D bulb, wiring a safe PWM pin, and updating firmware.
+   - **Test Voice Input + Stage 2 (Live Thinking + Skill Registry):** Click **Voice** (observe the live 10-bar waveform meter), speak `"Add a blue bulb that lights up only when Dino hits a barrier, and add a NeoPixel ring"`, and click **Stop & send** → **Gemini 3 Flash** transcribes the hardware prompt, **Gemini Decisions API** verifies it (`< 90%` not hardware), the **Skill Registry** activates `board-esp32-devkit-v1`, `hardware-components-catalog`, and `spatial-wiring-and-layout`, and **Gemini 4 Neon** streams live thinking while updating the 3D board and firmware.
 
 3. **Test Spatial Wire Untangling**
    - Drag two peripherals across the PCB so wires cross each other — the Copilot status strip flags live crossing counts (`N crossings · M cross-PCB`).
@@ -86,8 +102,15 @@ flowchart LR
 ## Repository Structure
 
 ```text
+├── skills/
+│   ├── board-esp32-devkit-v1/SKILL.md       # ESP32 DevKit V1 electrical & pinout skill
+│   ├── board-arduino-uno-r3/SKILL.md        # Arduino Uno R3 PWM, 50mA LDO & pinout skill
+│   ├── board-esp32-s3-box/SKILL.md          # ESP32-S3-BOX / BOX-3 LCD & Pmod skill
+│   ├── hardware-components-catalog/SKILL.md # 10 components, alternatives, power & behaviors
+│   └── spatial-wiring-and-layout/SKILL.md   # Planar zero-crossing spatial routing rules
 ├── server/
-│   └── index.mjs                      # Express API: Gemini Decisions API gate, Vertex AI gemini-4-neon SSE, BOM & debug routes
+│   ├── index.mjs                            # Express API: Audio STT, Decision API gate, Vertex AI gemini-4-neon SSE
+│   └── skillRegistry.mjs                    # Dynamic SKILL.md discovery, routing & prompt context loader
 ├── src/
 │   ├── App.tsx                        # Workspace state, multi-board switching, Copilot operation executor
 │   ├── components/
