@@ -33,7 +33,7 @@ import {
 import { renderChristmasOled } from '../engine/christmasOled';
 import type { PowerBudgetReport } from '../engine/powerBudget';
 import type { WireLayoutMetrics } from '../engine/wireLayoutOptimizer';
-import { piezoAudio } from '../engine/audioEngine';
+import { piezoAudio, type MelodyConfig } from '../engine/audioEngine';
 import type { SerialConnectionMode } from '../engine/webSerialBridge';
 import type { BoardCaseId } from '../data/boardCases';
 import { getBoardProfile, type BoardId } from '../data/boardProfiles';
@@ -114,7 +114,7 @@ function detectCodeRingMode(
   // check if it's gated by a score/event conditional vs unconditional loop activation.
   if (
     hasPulseCall &&
-    /(?:if\s+.*(?:score|game_over|gameOver|btn_pressed|btnPressed|jump|dist_cm|distCm)|play_jingle_bells|playJingleBells)/.test(
+    /(?:if\s+.*(?:score|game_over|gameOver|btn_pressed|btnPressed|jump|dist_cm|distCm)|play_jingle_bells|playJingleBells|play_melody|playMelody)/.test(
       withoutHelpers,
     )
   ) {
@@ -130,6 +130,7 @@ interface StudioViewport3DProps {
   activeCode: string;
   isCustomCode: boolean;
   lightShowPattern: LightShowPattern;
+  songConfig: MelodyConfig;
   powerBudget: PowerBudgetReport;
   wireMetrics: WireLayoutMetrics;
   onCycleLightShowPattern: () => void;
@@ -187,6 +188,7 @@ function SimulationTicker({
         simRef.current.jinglePlaying,
         simRef.current.jingleBeat,
         simRef.current.nightMode,
+        simRef.current.songConfig,
       );
       simRef.current.buzzerRingPulse = Math.max(0, simRef.current.buzzerRingPulse - delta * 3.2);
     } else {
@@ -233,6 +235,7 @@ export function StudioViewport3D({
   activeCode,
   isCustomCode,
   lightShowPattern,
+  songConfig,
   powerBudget,
   wireMetrics,
   onCycleLightShowPattern,
@@ -299,6 +302,7 @@ export function StudioViewport3D({
     isPlaying: false,
     jinglePlaying: false,
     jingleBeat: 0,
+    songConfig,
     score: 0,
     rotarySpeed: 1.0,
     nightMode: false,
@@ -312,6 +316,10 @@ export function StudioViewport3D({
     simRef.current.codeRingMode = detectCodeRingMode(activeCode, isCustomCode);
   }, [activeCode, isCustomCode]);
 
+  useEffect(() => {
+    simRef.current.songConfig = songConfig;
+  }, [songConfig]);
+
   const playJingleBellsNow = useCallback(() => {
     piezoAudio.unlock();
     const buzzer = attachedRef.current.find((c) => c.baseId === 'buzzer-passive');
@@ -319,7 +327,8 @@ export function StudioViewport3D({
     simRef.current.jinglePlaying = true;
     simRef.current.jingleBeat = 0;
 
-    piezoAudio.playJingleBells(
+    piezoAudio.playMelody(
+      songConfig.notes,
       (noteIndex) => {
         simRef.current.jingleBeat = noteIndex;
         simRef.current.buzzerRingPulse = 1.0;
@@ -330,7 +339,7 @@ export function StudioViewport3D({
       },
       buzzer?.effectiveId === 'buzzer-active',
     );
-  }, []);
+  }, [songConfig]);
 
   useEffect(() => {
     simRef.current.activeCaseId = activeCaseId;
@@ -844,7 +853,7 @@ export function StudioViewport3D({
                   : activeCaseId === 'jingle-bells'
                     ? jinglePlaying
                       ? 'PLAYING ♪'
-                      : 'XMAS READY'
+                      : songConfig.idleBanner.slice(0, 12)
                     : `HI ${String(scoreDisplay.highScore).padStart(4, '0')} · ${String(
                         scoreDisplay.score,
                       ).padStart(4, '0')}`}
@@ -878,8 +887,8 @@ export function StudioViewport3D({
                   ? 'Next pattern (Space)'
                   : activeCaseId === 'jingle-bells'
                     ? jinglePlaying
-                      ? 'Replay Jingle Bells (Space)'
-                      : 'Play Jingle Bells (Space)'
+                      ? `Replay ${songConfig.title} (Space)`
+                      : `Play ${songConfig.title} (Space)`
                     : 'Jump (Space)'}
               </button>
             </div>

@@ -11,6 +11,7 @@ import {
 } from '../engine/lightShowOled';
 import type { BoardCaseId } from '../data/boardCases';
 import type { BoardId } from '../data/boardProfiles';
+import type { MelodyConfig } from '../engine/audioEngine';
 
 export interface SimulationVisualState {
   dinoCanvas: HTMLCanvasElement;
@@ -23,8 +24,9 @@ export interface SimulationVisualState {
   isGameOver: boolean; // true when Dino hits a cactus / barrier
   isJumping: boolean;
   isPlaying: boolean;
-  jinglePlaying: boolean; // true while Jingle Bells chorus is playing
-  jingleBeat: number; // 0..10 active melody note index
+  jinglePlaying: boolean; // true while melody is playing
+  jingleBeat: number; // active melody note index
+  songConfig: MelodyConfig;
   score: number;
   rotarySpeed: number; // 0.5..2.0
   nightMode: boolean;
@@ -153,12 +155,13 @@ function PeripheralMesh({
     // 1. Light Bulb LED Emissive + Radiant Shine Aura + Unlit/Lit Glass Color + 3D PointLight
     if (bulbMatRef.current && bulbLightRef.current) {
       let intensity = 0;
+      const lastBeatIdx = Math.max(0, (sim.songConfig?.notes?.length || 11) - 1);
       switch (component.behavior) {
         case 'flash_wave_1':
           intensity =
             sim.activeCaseId === 'jingle-bells'
               ? sim.jinglePlaying
-                ? sim.jingleBeat % 3 === 0 || sim.jingleBeat === 10
+                ? sim.jingleBeat % 3 === 0 || sim.jingleBeat === lastBeatIdx
                   ? 1.0
                   : 0.12
                 : Math.floor(t * 2.2) % 3 === 0
@@ -170,7 +173,7 @@ function PeripheralMesh({
           intensity =
             sim.activeCaseId === 'jingle-bells'
               ? sim.jinglePlaying
-                ? sim.jingleBeat % 3 === 1 || sim.jingleBeat === 10
+                ? sim.jingleBeat % 3 === 1 || sim.jingleBeat === lastBeatIdx
                   ? 1.0
                   : 0.12
                 : Math.floor(t * 2.2) % 3 === 1
@@ -182,7 +185,7 @@ function PeripheralMesh({
           intensity =
             sim.activeCaseId === 'jingle-bells'
               ? sim.jinglePlaying
-                ? sim.jingleBeat % 3 === 2 || sim.jingleBeat === 10
+                ? sim.jingleBeat % 3 === 2 || sim.jingleBeat === lastBeatIdx
                   ? 1.0
                   : 0.12
                 : Math.floor(t * 2.2) % 3 === 2

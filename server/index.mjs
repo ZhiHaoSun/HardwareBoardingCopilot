@@ -484,6 +484,7 @@ function buildHardwareChatContext(body) {
     '- "shimmer": sparkling shimmer flash shine effect.',
     'NOTE for NeoPixel Ring ("neopixel-ring"): it starts completely OFF by default when placed on the board and only lights up & rings when triggered by firmware code/behavior (e.g. "on_milestone", "on_jump", "on_game_over", "when_button_pressed", "always_on", "blink", "shimmer", "flash_wave_1"). Set the matching behavior (and optional hex color) whenever the user asks the NeoPixel Ring to light up or ring.',
     'If the active demo project is Color Light Show (bulb-lightshow), you may also set lightShowPattern to "CHASE", "SPARKLE", "STROBE", or "BREATHE" when requested.',
+    'If the active demo project is Christmas Jingle Bells / Melody (jingle-bells) and the user asks to change the song, tune, melody, or OLED song animation (e.g., "Happy Birthday to You", "Twinkle Twinkle Little Star", "Ode to Joy", "Jingle Bells"), YOU MUST populate "songConfig" with accurate musical pitch frequencies (Hz), durations (durMs), gaps (gapMs), matching OLED pixel-art theme ("birthday" for Happy Birthday cake & candles, "christmas" for Jingle Bells tree, "stars" for lullabies/stars, "celebration" for party/ode/victory, "music" for general songs), and short uppercase OLED lyrics (idleBanner, lyricA, lyricB). Leave updatedCode empty ("") when songConfig fully describes the new song so the 3D Piezo Ring Bell, 3D OLED/LCD animation, beat-synced bulbs/NeoPixel Ring, AND firmware all update in real time!',
     'Always be aware of BOTH Active Board and Active Demo Project and tailor your answer, pin choices, and behaviors to them.',
     'Always ensure button-tactile is attached if a behavior depends on pressing a button, and oled-ssd1306 is attached if a behavior depends on Dino game events or the OLED visualizer.',
     'If the user reports a bug (e.g. "the blue bulb still lights up when dino did not hit barrier"), inspect its current behavior in Current 3D Board State and emit an "update_instance" with its exact instanceId and the corrected behavior (e.g. "on_game_over").',
@@ -511,6 +512,8 @@ function buildHardwareChatContext(body) {
     activeCase
       ? `Active Demo Project: ${activeCase.label} (id=${activeCase.id})${
           activeCase.lightShowPattern ? `, current lightShowPattern=${activeCase.lightShowPattern}` : ''
+        }${
+          activeCase.songTitle ? `, current song="${activeCase.songTitle}" (theme=${activeCase.songTheme || 'christmas'})` : ''
         } - ${activeCase.description}`
       : '',
     `Catalog: ${JSON.stringify(catalog)}`,
@@ -638,9 +641,61 @@ function buildHardwareChatContext(body) {
         description:
           'Optional pattern switch for the Color Light Show project (CHASE, SPARKLE, STROBE, BREATHE), or null to leave unchanged.',
       },
+      songConfig: {
+        type: Type.OBJECT,
+        nullable: true,
+        description:
+          'Set whenever the user asks to change the melody/song or OLED song animation (e.g. Happy Birthday to You, Twinkle Twinkle Little Star, Ode to Joy, Jingle Bells); null otherwise.',
+        properties: {
+          title: {
+            type: Type.STRING,
+            description: 'Short song name, e.g. "Happy Birthday".',
+          },
+          idleBanner: {
+            type: Type.STRING,
+            description: 'Short uppercase OLED idle header <= 14 chars, e.g. "HAPPY B-DAY!".',
+          },
+          lyricA: {
+            type: Type.STRING,
+            description: 'Short uppercase OLED lyric for first half of melody <= 18 chars, e.g. "HAPPY BIRTHDAY!".',
+          },
+          lyricB: {
+            type: Type.STRING,
+            description: 'Short uppercase OLED lyric for second half of melody <= 18 chars, e.g. "TO YOU!!".',
+          },
+          theme: {
+            type: Type.STRING,
+            enum: ['christmas', 'birthday', 'stars', 'celebration', 'music'],
+            description: 'Matching 3D OLED & LCD pixel-art animation theme.',
+          },
+          notes: {
+            type: Type.ARRAY,
+            description: 'Playable sequence of piezo buzzer notes (8 to 32 notes) with accurate musical frequencies in Hz.',
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                freq: {
+                  type: Type.INTEGER,
+                  description: 'Note pitch in Hz (120..3000, e.g. 262=C4, 294=D4, 330=E4, 349=F4, 392=G4, 440=A4, 494=B4, 523=C5, 587=D5, 659=E5, 698=F5, 784=G5).',
+                },
+                durMs: {
+                  type: Type.INTEGER,
+                  description: 'Note sound duration in milliseconds (100..1000).',
+                },
+                gapMs: {
+                  type: Type.INTEGER,
+                  description: 'Short pause between notes in milliseconds (40..180).',
+                },
+              },
+              required: ['freq', 'durMs', 'gapMs'],
+            },
+          },
+        },
+        required: ['title', 'idleBanner', 'lyricA', 'lyricB', 'theme', 'notes'],
+      },
       updatedCode: {
         type: Type.STRING,
-        description: 'Leave empty string "" when operations[] fully capture the firmware behavior.',
+        description: 'Leave empty string "" when operations[] / songConfig / lightShowPattern fully capture the firmware behavior.',
       },
     },
     required: ['reply', 'operations'],
@@ -699,6 +754,68 @@ function buildFallbackChatPayload(ctx) {
   else if (lower.includes('strobe')) requestedLightShowPattern = 'STROBE';
   else if (lower.includes('breathe')) requestedLightShowPattern = 'BREATHE';
   else if (lower.includes('chase')) requestedLightShowPattern = 'CHASE';
+
+  let requestedSongConfig = null;
+  if (lower.includes('happy birthday') || lower.includes('birthday')) {
+    requestedSongConfig = {
+      title: 'Happy Birthday',
+      idleBanner: 'HAPPY B-DAY!',
+      lyricA: 'HAPPY BIRTHDAY!',
+      lyricB: 'TO YOU!!',
+      theme: 'birthday',
+      notes: [
+        { freq: 392, durMs: 190, gapMs: 55 },
+        { freq: 392, durMs: 140, gapMs: 55 },
+        { freq: 440, durMs: 360, gapMs: 65 },
+        { freq: 392, durMs: 360, gapMs: 65 },
+        { freq: 523, durMs: 360, gapMs: 65 },
+        { freq: 494, durMs: 640, gapMs: 110 },
+        { freq: 392, durMs: 190, gapMs: 55 },
+        { freq: 392, durMs: 140, gapMs: 55 },
+        { freq: 440, durMs: 360, gapMs: 65 },
+        { freq: 392, durMs: 360, gapMs: 65 },
+        { freq: 587, durMs: 360, gapMs: 65 },
+        { freq: 523, durMs: 640, gapMs: 110 },
+        { freq: 392, durMs: 190, gapMs: 55 },
+        { freq: 392, durMs: 140, gapMs: 55 },
+        { freq: 784, durMs: 360, gapMs: 65 },
+        { freq: 659, durMs: 360, gapMs: 65 },
+        { freq: 523, durMs: 340, gapMs: 65 },
+        { freq: 494, durMs: 340, gapMs: 65 },
+        { freq: 440, durMs: 520, gapMs: 110 },
+        { freq: 698, durMs: 190, gapMs: 55 },
+        { freq: 698, durMs: 140, gapMs: 55 },
+        { freq: 659, durMs: 360, gapMs: 65 },
+        { freq: 523, durMs: 360, gapMs: 65 },
+        { freq: 587, durMs: 360, gapMs: 65 },
+        { freq: 523, durMs: 720, gapMs: 120 },
+      ],
+    };
+  } else if (lower.includes('twinkle')) {
+    requestedSongConfig = {
+      title: 'Twinkle Star',
+      idleBanner: 'TWINKLE STAR',
+      lyricA: 'TWINKLE TWINKLE',
+      lyricB: 'LITTLE STAR!',
+      theme: 'stars',
+      notes: [
+        { freq: 262, durMs: 260, gapMs: 65 },
+        { freq: 262, durMs: 260, gapMs: 65 },
+        { freq: 392, durMs: 260, gapMs: 65 },
+        { freq: 392, durMs: 260, gapMs: 65 },
+        { freq: 440, durMs: 260, gapMs: 65 },
+        { freq: 440, durMs: 260, gapMs: 65 },
+        { freq: 392, durMs: 520, gapMs: 100 },
+        { freq: 349, durMs: 260, gapMs: 65 },
+        { freq: 349, durMs: 260, gapMs: 65 },
+        { freq: 330, durMs: 260, gapMs: 65 },
+        { freq: 330, durMs: 260, gapMs: 65 },
+        { freq: 294, durMs: 260, gapMs: 65 },
+        { freq: 294, durMs: 260, gapMs: 65 },
+        { freq: 262, durMs: 580, gapMs: 120 },
+      ],
+    };
+  }
 
   let requestedColor;
   if (lower.includes('blue') || lower.includes('cyan')) requestedColor = '#38bdf8';
@@ -977,7 +1094,9 @@ function buildFallbackChatPayload(ctx) {
   thoughts.push(`5. Synchronized 3D ${boardName} meshes, jumper wires, and ${firmwareFilename}.`);
 
   let reply = `Updated the 3D ${boardName} layout and regenerated ${firmwareFilename} to match your request.`;
-  if (operations.length === 0) {
+  if (requestedSongConfig && operations.length === 0) {
+    reply = `Switched the melody to "${requestedSongConfig.title}" (${requestedSongConfig.notes.length} notes) with the ${requestedSongConfig.theme} OLED pixel-art animation, beat-synced bulbs/NeoPixel ring, and updated ${firmwareFilename}.`;
+  } else if (operations.length === 0) {
     reply =
       'I kept the current layout unchanged. Try asking me to add another bulb, optimize and untangle the wire layout, or attach sensors like a NeoPixel ring or ultrasonic module.';
   } else if (wantsOptimizeWiring && operations.length === 1) {
@@ -999,6 +1118,7 @@ function buildFallbackChatPayload(ctx) {
     reply,
     operations,
     lightShowPattern: requestedLightShowPattern,
+    songConfig: requestedSongConfig,
     updatedCode: null,
   };
 }
@@ -1093,6 +1213,7 @@ app.post('/api/gemini/chat-stream', geminiRateLimit, async (req, res) => {
           reply: parsed.reply || `Updated the 3D ${ctx.boardName} layout and ${ctx.firmwareFilename}.`,
           operations: Array.isArray(parsed.operations) ? parsed.operations : [],
           lightShowPattern: parsed.lightShowPattern || null,
+          songConfig: parsed.songConfig || null,
           updatedCode:
             typeof parsed.updatedCode === 'string' && parsed.updatedCode.trim().length > 20
               ? parsed.updatedCode
@@ -1179,6 +1300,7 @@ app.post('/api/gemini/chat', geminiRateLimit, async (req, res) => {
           reply: parsed.reply || `Updated the 3D ${ctx.boardName} layout and ${ctx.firmwareFilename}.`,
           operations: Array.isArray(parsed.operations) ? parsed.operations : [],
           lightShowPattern: parsed.lightShowPattern || null,
+          songConfig: parsed.songConfig || null,
           updatedCode:
             typeof parsed.updatedCode === 'string' && parsed.updatedCode.trim().length > 20
               ? parsed.updatedCode

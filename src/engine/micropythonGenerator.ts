@@ -1,6 +1,7 @@
 import type { ActiveComponentView, ComponentBehavior } from '../data/catalog';
 import type { BoardCaseId } from '../data/boardCases';
 import { getBoardProfile, type BoardId } from '../data/boardProfiles';
+import { DEFAULT_JINGLE_SONG, type MelodyConfig } from './audioEngine';
 
 function gpioNum(pinId: string | undefined, boardId: BoardId, fallback = 18): number {
   if (!pinId) return fallback;
@@ -58,6 +59,7 @@ export function generateMicroPythonCode(
   attached: ActiveComponentView[],
   activeCaseId: BoardCaseId = 'dino-arcade',
   boardId: BoardId = 'esp32',
+  songConfig: MelodyConfig = DEFAULT_JINGLE_SONG,
 ): string {
   const isS3Box = boardId === 'esp32-s3-box';
   const byBase = new Map<string, ActiveComponentView[]>();
@@ -591,52 +593,80 @@ export function generateMicroPythonCode(
 
   if (activeCaseId === 'jingle-bells') {
     const bulbVars = leds.map((_, idx) => (leds.length === 1 ? 'lamp' : `lamp_${idx + 1}`));
+    const song = songConfig?.notes?.length ? songConfig : DEFAULT_JINGLE_SONG;
+    const safeTitle = song.title.replace(/"/g, "'");
+    const safeLyricA = song.lyricA.replace(/"/g, "'");
+    const safeLyricB = song.lyricB.replace(/"/g, "'");
+    const halfIdx = Math.ceil(song.notes.length / 2);
     lines.push('');
-    lines.push('# --- Christmas "Jingle Bells, Jingle All the Way" (~5s) Runtime ---');
-    lines.push('JINGLE_NOTES = (');
-    lines.push('    (659, 210, 70), (659, 210, 70), (659, 440, 110),  # Jingle bells,');
-    lines.push('    (659, 210, 70), (659, 210, 70), (659, 440, 110),  # jingle bells,');
-    lines.push('    (659, 210, 70), (784, 210, 70), (523, 300, 65),   # jingle all');
-    lines.push('    (587, 160, 60), (659, 680, 120),                  # the way!');
+    lines.push(`# --- "${safeTitle}" Piezo Melody & Animated Display Runtime (${song.theme}) ---`);
+    lines.push('MELODY_NOTES = (');
+    for (let i = 0; i < song.notes.length; i += 3) {
+      const chunk = song.notes
+        .slice(i, i + 3)
+        .map((n) => `(${n.freq}, ${n.durMs}, ${n.gapMs})`)
+        .join(', ');
+      lines.push(`    ${chunk},`);
+    }
     lines.push(')');
     lines.push('');
-    lines.push('def draw_xmas_frame(beat, lyric):');
+    lines.push('def draw_song_frame(beat, lyric):');
     if (isS3Box) {
-      lines.push('    # Built-in 2.4" ILI9342C Color Christmas Tree');
-      lines.push('    box_lcd.fill_rect(0, 0, 320, 240, 0x0841)');
-      lines.push('    box_lcd.fill_rect(146, 178, 28, 34, 0xA285)  # Trunk');
-      lines.push('    box_lcd.fill_rect(86, 134, 148, 44, 0x07E0)  # Bottom tier');
-      lines.push('    box_lcd.fill_rect(108, 92, 104, 42, 0x07E0)  # Mid tier');
-      lines.push('    box_lcd.fill_rect(130, 54, 60, 38, 0x07E0)   # Top tier');
-      lines.push('    box_lcd.fill_rect(152, 34, 16, 16, 0xFFE0 if beat % 2 == 0 else 0xFD20)  # Star');
-      lines.push('    orn_col = (0xF800, 0xFFE0, 0x07FF)[beat % 3]');
-      lines.push('    box_lcd.fill_rect(128, 110, 12, 12, orn_col)');
-      lines.push('    box_lcd.fill_rect(176, 148, 12, 12, orn_col)');
+      if (song.theme === 'birthday') {
+        lines.push('    # Built-in 2.4" ILI9342C Color Birthday Cake + Flickering Candles');
+        lines.push('    box_lcd.fill_rect(0, 0, 320, 240, 0x0841)');
+        lines.push('    box_lcd.fill_rect(76, 152, 168, 48, 0xF810)   # Bottom cake tier');
+        lines.push('    box_lcd.fill_rect(104, 112, 112, 40, 0xFD20)  # Top cake tier');
+        lines.push('    flame_col = 0xFFE0 if beat % 2 == 0 else 0xF800');
+        lines.push('    for cx in (128, 158, 188):');
+        lines.push('        box_lcd.fill_rect(cx, 84, 8, 28, 0x07FF)  # Candle');
+        lines.push('        box_lcd.fill_rect(cx, 70, 8, 14, flame_col)  # Flame');
+      } else {
+        lines.push('    # Built-in 2.4" ILI9342C Color Festive Pixel Art');
+        lines.push('    box_lcd.fill_rect(0, 0, 320, 240, 0x0841)');
+        lines.push('    box_lcd.fill_rect(146, 178, 28, 34, 0xA285)  # Trunk');
+        lines.push('    box_lcd.fill_rect(86, 134, 148, 44, 0x07E0)  # Bottom tier');
+        lines.push('    box_lcd.fill_rect(108, 92, 104, 42, 0x07E0)  # Mid tier');
+        lines.push('    box_lcd.fill_rect(130, 54, 60, 38, 0x07E0)   # Top tier');
+        lines.push('    box_lcd.fill_rect(152, 34, 16, 16, 0xFFE0 if beat % 2 == 0 else 0xFD20)  # Star');
+        lines.push('    orn_col = (0xF800, 0xFFE0, 0x07FF)[beat % 3]');
+        lines.push('    box_lcd.fill_rect(128, 110, 12, 12, orn_col)');
+        lines.push('    box_lcd.fill_rect(176, 148, 12, 12, orn_col)');
+      }
     }
     if (oled) {
       lines.push('    if oled:');
       lines.push('        oled.fill(0)');
       lines.push('        oled.text(lyric, 2, 0)');
       lines.push('        oled.hline(0, 11, 128, 1)');
-      lines.push('        # Simple Pixel Christmas Tree + Twinkling Star');
-      lines.push('        oled.fill_rect(26, 52, 6, 8, 1)');
-      lines.push('        oled.fill_rect(14, 42, 30, 10, 1)');
-      lines.push('        oled.fill_rect(18, 32, 22, 10, 1)');
-      lines.push('        oled.fill_rect(23, 22, 12, 10, 1)');
-      lines.push('        if beat % 2 == 0:');
-      lines.push('            oled.fill_rect(27, 16, 4, 4, 1)');
+      if (song.theme === 'birthday') {
+        lines.push('        # Pixel-Art Birthday Cake + 3 Flickering Candles');
+        lines.push('        oled.fill_rect(12, 44, 34, 12, 1)  # Bottom tier');
+        lines.push('        oled.fill_rect(17, 33, 24, 11, 1)  # Top tier');
+        lines.push('        for cx in (21, 28, 35):');
+        lines.push('            oled.fill_rect(cx, 24, 2, 9, 1)');
+        lines.push('            oled.fill_rect(cx, 19 if beat % 2 == 0 else 20, 2, 4, 1)');
+      } else {
+        lines.push('        # Simple Pixel Art + Beat Pulse');
+        lines.push('        oled.fill_rect(26, 52, 6, 8, 1)');
+        lines.push('        oled.fill_rect(14, 42, 30, 10, 1)');
+        lines.push('        oled.fill_rect(18, 32, 22, 10, 1)');
+        lines.push('        oled.fill_rect(23, 22, 12, 10, 1)');
+        lines.push('        if beat % 2 == 0:');
+        lines.push('            oled.fill_rect(27, 16, 4, 4, 1)');
+      }
       lines.push('        oled.text("B" + str((beat % 3) + 1) + " ON", 66, 32)');
       lines.push('        oled.show()');
     } else if (!isS3Box) {
-      lines.push('    print(f"[JingleBells] beat={beat} {lyric}")');
+      lines.push(`    print(f"[${safeTitle}] beat={beat} {lyric}")`);
     }
     lines.push('');
-    lines.push('def play_jingle_bells(lamps):');
-    lines.push('    for idx, (freq, dur, gap) in enumerate(JINGLE_NOTES):');
-    lines.push('        lyric = "JINGLE BELLS!" if idx < 6 else "ALL THE WAY!"');
-    lines.push('        draw_xmas_frame(idx, lyric)');
+    lines.push('def play_melody(lamps):');
+    lines.push('    for idx, (freq, dur, gap) in enumerate(MELODY_NOTES):');
+    lines.push(`        lyric = "${safeLyricA}" if idx < ${halfIdx} else "${safeLyricB}"`);
+    lines.push('        draw_song_frame(idx, lyric)');
     lines.push('        for i, bulb in enumerate(lamps):');
-    lines.push('            lit = (idx % max(1, len(lamps)) == i) or (idx == len(JINGLE_NOTES) - 1)');
+    lines.push('            lit = (idx % max(1, len(lamps)) == i) or (idx == len(MELODY_NOTES) - 1)');
     lines.push('            bulb.duty(960 if lit else 90)');
     if (neopixel && neopixel.behavior !== 'always_off') {
       lines.push('        pulse_ring(idx)');
@@ -661,12 +691,12 @@ export function generateMicroPythonCode(
     }
     lines.push('');
     lines.push('def main():');
-    lines.push(`    print("[${isS3Box ? 'S3-BOX' : 'ESP32'} Studio] Booting Christmas Jingle Bells...")`);
+    lines.push(`    print("[${isS3Box ? 'S3-BOX' : 'ESP32'} Studio] Booting ${safeTitle}...")`);
     lines.push(`    lamps = [${bulbVars.join(', ')}]`);
-    lines.push('    play_jingle_bells(lamps)');
+    lines.push('    play_melody(lamps)');
     lines.push('    while True:');
     lines.push('        if is_button_pressed():');
-    lines.push('            play_jingle_bells(lamps)');
+    lines.push('            play_melody(lamps)');
     lines.push('        time.sleep_ms(40)');
     lines.push('');
     lines.push('if __name__ == "__main__":');

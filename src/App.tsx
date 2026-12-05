@@ -53,6 +53,13 @@ import {
   LIGHT_SHOW_PATTERNS,
   type LightShowPattern,
 } from './engine/lightShowOled';
+import {
+  DEFAULT_JINGLE_SONG,
+  parseMelodyFromCode,
+  piezoAudio,
+  type MelodyConfig,
+  type SongTheme,
+} from './engine/audioEngine';
 import { WebSerialBridge, type SerialConnectionMode } from './engine/webSerialBridge';
 import { StudioViewport3D } from './components/StudioViewport3D';
 import { CodeStudioView, type GeminiDebugDiagnosis } from './components/CodeStudioView';
@@ -74,6 +81,7 @@ export default function App() {
   const [activeBoardId, setActiveBoardId] = useState<BoardId>('esp32');
   const [activeCaseId, setActiveCaseId] = useState<BoardCaseId>('dino-arcade');
   const [lightShowPattern, setLightShowPattern] = useState<LightShowPattern>('CHASE');
+  const [songConfig, setSongConfig] = useState<MelodyConfig>(DEFAULT_JINGLE_SONG);
   const [attachedIds, setAttachedIds] = useState<string[]>(INITIAL_ATTACHED_IDS);
   const [extraInstances, setExtraInstances] = useState<ExtraComponentInstance[]>([]);
   const [swappedMap, setSwappedMap] = useState<Record<string, ComponentAlternative>>({});
@@ -234,6 +242,7 @@ export default function App() {
       const preset = getBoardCasePreset(caseId, activeBoardId);
       setActiveCaseId(preset.id);
       setLightShowPattern('CHASE');
+      setSongConfig(DEFAULT_JINGLE_SONG);
       setAttachedIds([...preset.attachedIds]);
       setExtraInstances(preset.extraInstances.map((e) => ({ ...e })));
       setPinOverrides({ ...preset.pinOverrides });
@@ -342,9 +351,9 @@ export default function App() {
   const generatedCode = useMemo(
     () =>
       activeBoardId === 'arduino-uno'
-        ? generateArduinoCode(attachedViews, activeCaseId)
-        : generateMicroPythonCode(attachedViews, activeCaseId, activeBoardId),
-    [activeBoardId, attachedViews, activeCaseId],
+        ? generateArduinoCode(attachedViews, activeCaseId, songConfig)
+        : generateMicroPythonCode(attachedViews, activeCaseId, activeBoardId, songConfig),
+    [activeBoardId, attachedViews, activeCaseId, songConfig],
   );
 
   const activeCode = customCode ?? generatedCode;
@@ -483,6 +492,7 @@ export default function App() {
   // Apply structured Gemini 4 Neon Chat operations to 3D board layout & firmware code (with live SSE thinking stream)
   const handleSendChatMessage = useCallback(
     async (text: string, meta?: ChatSendMeta) => {
+      piezoAudio.unlock();
       const now = Date.now();
       const userMsg: StudioChatMessage = {
         id: `u-${now}`,
@@ -529,6 +539,8 @@ export default function App() {
           description: activeCasePreset.description,
           lightShowPattern:
             activeCasePreset.id === 'bulb-lightshow' ? lightShowPattern : undefined,
+          songTitle: activeCasePreset.id === 'jingle-bells' ? songConfig.title : undefined,
+          songTheme: activeCasePreset.id === 'jingle-bells' ? songConfig.theme : undefined,
         },
         history: chatMessages.slice(-6).map((m) => ({
           role: m.role,
@@ -582,6 +594,7 @@ export default function App() {
           reply?: string;
           operations?: ChatBoardOperation[];
           lightShowPattern?: string | null;
+          songConfig?: Partial<MelodyConfig> | null;
           updatedCode?: string | null;
         } | null = null;
 
@@ -1020,12 +1033,55 @@ export default function App() {
           appliedSummary.push(`Set light show pattern to ${data.lightShowPattern}`);
         }
 
+        const VALID_THEMES: SongTheme[] = ['christmas', 'birthday', 'stars', 'celebration', 'music'];
+        let songChanged = false;
+        if (
+          data.songConfig &&
+          Array.isArray(data.songConfig.notes) &&
+          data.songConfig.notes.length >= 3
+        ) {
+          const cleanNotes = data.songConfig.notes
+            .slice(0, 48)
+            .map((n) => ({
+              freq: Math.min(4000, Math.max(80, Math.round(Number(n.freq) || 440))),
+              durMs: Math.min(1800, Math.max(50, Math.round(Number(n.durMs) || 240))),
+              gapMs: Math.min(500, Math.max(20, Math.round(Number(n.gapMs) || 65))),
+            }));
+          const rawTheme = String(data.songConfig.theme || 'music') as SongTheme;
+          const nextSong: MelodyConfig = {
+            title: String(data.songConfig.title || 'Custom Song').slice(0, 28),
+            idleBanner: String(data.songConfig.idleBanner || 'MELODY READY').slice(0, 18),
+            lyricA: String(data.songConfig.lyricA || 'NOW PLAYING').slice(0, 19),
+            lyricB: String(data.songConfig.lyricB || 'ENJOY THE SONG!').slice(0, 19),
+            theme: VALID_THEMES.includes(rawTheme) ? rawTheme : 'music',
+            notes: cleanNotes,
+          };
+          setSongConfig(nextSong);
+          songChanged = true;
+          appliedSummary.push(
+            `Updated 3D melody & OLED animation to "${nextSong.title}" (${cleanNotes.length} notes · ${nextSong.theme})`,
+          );
+        } else if (
+          activeCaseId === 'jingle-bells' &&
+          typeof data.updatedCode === 'string' &&
+          data.updatedCode.trim().length > 20
+        ) {
+          const parsedSong = parseMelodyFromCode(data.updatedCode);
+          if (parsedSong) {
+            setSongConfig(parsedSong);
+            songChanged = true;
+            appliedSummary.push(
+              `Synced 3D melody & OLED animation from code: "${parsedSong.title}" (${parsedSong.notes.length} notes)`,
+            );
+          }
+        }
+
         let codeUpdated = false;
         if (typeof data.updatedCode === 'string' && data.updatedCode.trim().length > 20) {
           setCustomCode(data.updatedCode);
           codeUpdated = true;
-        } else if (boardChanged) {
-          // Clear custom override so auto-synced MicroPython immediately reflects new hardware & rules
+        } else if (boardChanged || songChanged) {
+          // Clear custom override so auto-synced firmware immediately reflects new hardware, rules & melody
           setCustomCode(null);
           codeUpdated = true;
         }
@@ -1072,7 +1128,9 @@ export default function App() {
       activeBoardId,
       activeBoardProfile,
       activeCasePreset,
+      activeCaseId,
       lightShowPattern,
+      songConfig,
       chatMessages,
       attachedViews,
       resolvedAll,
@@ -1441,6 +1499,7 @@ export default function App() {
               activeCode={activeCode}
               isCustomCode={customCode !== null}
               lightShowPattern={lightShowPattern}
+              songConfig={songConfig}
               powerBudget={powerBudget}
               wireMetrics={wireMetrics}
               onCycleLightShowPattern={handleCycleLightShowPattern}

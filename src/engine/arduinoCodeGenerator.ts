@@ -1,5 +1,6 @@
 import type { ActiveComponentView, ComponentBehavior } from '../data/catalog';
 import type { BoardCaseId } from '../data/boardCases';
+import { DEFAULT_JINGLE_SONG, type MelodyConfig } from './audioEngine';
 
 function arduinoPinExpr(pinId?: string, fallback = '5'): string {
   if (!pinId) return fallback;
@@ -59,6 +60,7 @@ function behaviorLabel(behavior: ComponentBehavior): string {
 export function generateArduinoCode(
   attached: ActiveComponentView[],
   activeCaseId: BoardCaseId = 'dino-arcade',
+  songConfig: MelodyConfig = DEFAULT_JINGLE_SONG,
 ): string {
   const byBase = new Map<string, ActiveComponentView[]>();
   for (const item of attached) {
@@ -501,19 +503,26 @@ export function generateArduinoCode(
     const bulbPinNames = leds.map((_, idx) =>
       leds.length === 1 ? 'PIN_LAMP' : `PIN_LAMP_${idx + 1}`,
     );
+    const song = songConfig?.notes?.length ? songConfig : DEFAULT_JINGLE_SONG;
+    const nCount = song.notes.length;
+    const halfIdx = Math.ceil(nCount / 2);
+    const safeTitle = song.title.replace(/"/g, "'");
+    const safeLyricA = song.lyricA.replace(/"/g, "'");
+    const safeLyricB = song.lyricB.replace(/"/g, "'");
     lines.push('');
-    lines.push('// --- Christmas "Jingle Bells, Jingle All the Way" (~5s) ---');
-    lines.push('const int JINGLE_FREQ[11] = {659, 659, 659, 659, 659, 659, 659, 784, 523, 587, 659};');
-    lines.push('const int JINGLE_DUR[11]  = {210, 210, 440, 210, 210, 440, 210, 210, 300, 160, 680};');
-    lines.push('const int JINGLE_GAP[11]  = { 70,  70, 110,  70,  70, 110,  70,  70,  65,  60, 120};');
+    lines.push(`// --- "${safeTitle}" Piezo Melody & Animated OLED (${song.theme}) ---`);
+    lines.push(`const int MELODY_LEN = ${nCount};`);
+    lines.push(`const int MELODY_FREQ[${nCount}] = {${song.notes.map((n) => n.freq).join(', ')}};`);
+    lines.push(`const int MELODY_DUR[${nCount}]  = {${song.notes.map((n) => n.durMs).join(', ')}};`);
+    lines.push(`const int MELODY_GAP[${nCount}]  = {${song.notes.map((n) => n.gapMs).join(', ')}};`);
     lines.push(`const int LAMP_PINS[] = {${bulbPinNames.join(', ')}};`);
     lines.push(`const int LAMP_COUNT = ${bulbPinNames.length};`);
     lines.push('bool playedIntro = false;');
     lines.push('');
-    lines.push('void playJingleBells() {');
-    lines.push('  for (int idx = 0; idx < 11; idx++) {');
+    lines.push('void playMelody() {');
+    lines.push('  for (int idx = 0; idx < MELODY_LEN; idx++) {');
     lines.push('    for (int i = 0; i < LAMP_COUNT; i++) {');
-    lines.push('      bool lit = (idx % max(1, LAMP_COUNT) == i) || (idx == 10);');
+    lines.push('      bool lit = (idx % max(1, LAMP_COUNT) == i) || (idx == MELODY_LEN - 1);');
     lines.push('      analogWrite(LAMP_PINS[i], lit ? 245 : 22);');
     lines.push('    }');
     if (neopixel && neopixel.behavior !== 'always_off') {
@@ -522,26 +531,38 @@ export function generateArduinoCode(
     if (oled) {
       lines.push('    display.clearDisplay();');
       lines.push('    display.setCursor(2, 0);');
-      lines.push('    display.print(idx < 6 ? "JINGLE BELLS!" : "ALL THE WAY!");');
+      lines.push(`    display.print(idx < ${halfIdx} ? "${safeLyricA}" : "${safeLyricB}");`);
       lines.push('    display.drawFastHLine(0, 11, 128, SSD1306_WHITE);');
-      lines.push('    display.fillRect(26, 52, 6, 8, SSD1306_WHITE);');
-      lines.push('    display.fillTriangle(29, 20, 14, 52, 44, 52, SSD1306_WHITE);');
-      lines.push('    if (idx % 2 == 0) display.fillRect(27, 15, 4, 4, SSD1306_WHITE);');
+      if (song.theme === 'birthday') {
+        lines.push('    display.fillRect(12, 44, 34, 12, SSD1306_WHITE); // Cake bottom tier');
+        lines.push('    display.fillRect(17, 33, 24, 11, SSD1306_WHITE); // Cake top tier');
+        lines.push('    display.fillRect(21, 24, 2, 9, SSD1306_WHITE);');
+        lines.push('    display.fillRect(28, 24, 2, 9, SSD1306_WHITE);');
+        lines.push('    display.fillRect(35, 24, 2, 9, SSD1306_WHITE);');
+        lines.push('    int fy = (idx % 2 == 0) ? 19 : 20;');
+        lines.push('    display.fillRect(21, fy, 2, 4, SSD1306_WHITE);');
+        lines.push('    display.fillRect(28, fy, 2, 4, SSD1306_WHITE);');
+        lines.push('    display.fillRect(35, fy, 2, 4, SSD1306_WHITE);');
+      } else {
+        lines.push('    display.fillRect(26, 52, 6, 8, SSD1306_WHITE);');
+        lines.push('    display.fillTriangle(29, 20, 14, 52, 44, 52, SSD1306_WHITE);');
+        lines.push('    if (idx % 2 == 0) display.fillRect(27, 15, 4, 4, SSD1306_WHITE);');
+      }
       lines.push('    display.display();');
     }
     if (buzzer) {
       if (buzzer.effectiveId === 'buzzer-active') {
         lines.push('    digitalWrite(PIN_BUZZER, HIGH);');
-        lines.push('    delay(JINGLE_DUR[idx]);');
+        lines.push('    delay(MELODY_DUR[idx]);');
         lines.push('    digitalWrite(PIN_BUZZER, LOW);');
       } else {
-        lines.push('    tone(PIN_BUZZER, JINGLE_FREQ[idx], JINGLE_DUR[idx]);');
-        lines.push('    delay(JINGLE_DUR[idx]);');
+        lines.push('    tone(PIN_BUZZER, MELODY_FREQ[idx], MELODY_DUR[idx]);');
+        lines.push('    delay(MELODY_DUR[idx]);');
       }
     } else {
-      lines.push('    delay(JINGLE_DUR[idx]);');
+      lines.push('    delay(MELODY_DUR[idx]);');
     }
-    lines.push('    delay(JINGLE_GAP[idx]);');
+    lines.push('    delay(MELODY_GAP[idx]);');
     lines.push('  }');
     if (neopixel) {
       lines.push('  clearRing(); // Turn ring OFF once melody finishes');
@@ -551,7 +572,7 @@ export function generateArduinoCode(
     lines.push('void loop() {');
     lines.push('  if (!playedIntro || isButtonPressed()) {');
     lines.push('    playedIntro = true;');
-    lines.push('    playJingleBells();');
+    lines.push('    playMelody();');
     lines.push('  }');
     lines.push('  delay(40);');
     lines.push('}');
