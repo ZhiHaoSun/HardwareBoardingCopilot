@@ -18,6 +18,7 @@ import type { ComponentBehavior } from '../data/catalog';
 import type { BoardCaseId } from '../data/boardCases';
 import { getBoardProfile, type BoardId } from '../data/boardProfiles';
 import type { WireLayoutMetrics } from '../engine/wireLayoutOptimizer';
+import { GroundingCitations, type GroundingResult } from './GroundingCitations';
 
 export interface ChatSendMeta {
   inputMode?: 'text' | 'voice';
@@ -56,6 +57,20 @@ export interface DecisionGateInfo {
   latencyMs: number;
 }
 
+export interface RagContextInfo {
+  engine: string;
+  latencyMs?: number;
+  chunks: Array<{ id: string; title: string; source: string; score: number }>;
+}
+
+export interface ContextCacheInfo {
+  mode: 'explicit' | 'implicit-prefix' | string;
+  cacheName?: string | null;
+  cachedTokens?: number;
+  promptTokens?: number;
+  cacheHitRatio?: number;
+}
+
 export interface StudioChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -70,8 +85,12 @@ export interface StudioChatMessage {
   mode?: 'live' | 'local-fallback' | 'filtered';
   decisionGate?: DecisionGateInfo | null;
   activeSkills?: string[];
+  ragContext?: RagContextInfo | null;
+  contextCache?: ContextCacheInfo | null;
   appliedSummary?: string[];
   codeUpdated?: boolean;
+  grounding?: GroundingResult | null;
+  groundingLoading?: boolean;
 }
 
 interface GeminiChatPanelProps {
@@ -575,6 +594,30 @@ export function GeminiChatPanel({
                     </div>
                   )}
 
+                  {(msg.ragContext || msg.contextCache) && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[12px] text-bench-muted">
+                      {msg.ragContext && msg.ragContext.chunks?.length > 0 && (
+                        <span
+                          title={msg.ragContext.chunks
+                            .map((c) => `${c.title} (${c.source})`)
+                            .join('\n')}
+                        >
+                          RAG: {msg.ragContext.engine} ({msg.ragContext.chunks.length} datasheet
+                          {msg.ragContext.chunks.length === 1 ? '' : 's'})
+                        </span>
+                      )}
+                      {msg.contextCache && (
+                        <span>
+                          Cache: {msg.contextCache.mode}
+                          {typeof msg.contextCache.cachedTokens === 'number' &&
+                          msg.contextCache.cachedTokens > 0
+                            ? ` · ${msg.contextCache.cachedTokens} tok hit`
+                            : ''}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {msg.streaming ? (
                     <div className="space-y-2 text-[13px]">
                       <div className="flex items-center justify-between gap-2">
@@ -630,6 +673,13 @@ export function GeminiChatPanel({
                         </button>
                       )}
                     </div>
+                  )}
+
+                  {!msg.streaming && (msg.groundingLoading || msg.grounding) && (
+                    <GroundingCitations
+                      grounding={msg.grounding}
+                      loading={msg.groundingLoading}
+                    />
                   )}
                 </div>
               )}

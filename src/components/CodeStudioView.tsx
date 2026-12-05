@@ -18,6 +18,7 @@ import {
 import type { ActiveComponentView } from '../data/catalog';
 import { getBoardProfile, type BoardId } from '../data/boardProfiles';
 import { WebSerialBridge, type SerialConnectionMode } from '../engine/webSerialBridge';
+import { GroundingCitations, type GroundingResult } from './GroundingCitations';
 
 export interface GeminiDebugDiagnosis {
   mode?: string;
@@ -28,6 +29,8 @@ export interface GeminiDebugDiagnosis {
   explanation: string;
   fixedCodeSnippet?: string;
   suggestedPinReroute?: { componentId?: string; fromPin: string; toPin: string } | null;
+  grounding?: GroundingResult | null;
+  groundingLoading?: boolean;
 }
 
 interface CodeStudioViewProps {
@@ -383,6 +386,11 @@ export function CodeStudioView({
               <Wand2 className="h-4 w-4" />
               Apply fix and highlight pin in 3D
             </button>
+            <GroundingCitations
+              grounding={debugDiagnosis.grounding}
+              loading={debugDiagnosis.groundingLoading}
+              compact
+            />
           </div>
         )}
       </section>

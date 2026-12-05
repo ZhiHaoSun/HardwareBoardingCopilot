@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { skillRegistry } from './skillRegistry.mjs';
+import { runGoogleSearchGrounding } from './grounding.mjs';
+import { contextCacheManager } from './contextCache.mjs';
+import { ragEngine } from './ragEngine.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,6 +18,7 @@ const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
 const GEMINI_CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || 'gemini-4-neon';
 const GEMINI_STT_MODEL = process.env.GEMINI_STT_MODEL || 'gemini-3-flash-preview';
 const GEMINI_STT_FALLBACK_MODEL = process.env.GEMINI_STT_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
+const GEMINI_GROUNDING_MODEL = process.env.GEMINI_GROUNDING_MODEL || GEMINI_MODEL;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const GEMINI_DECISION_API_KEY = process.env.GEMINI_DECISION_API_KEY || GEMINI_API_KEY;
 const GEMINI_DECISION_MODEL = process.env.GEMINI_DECISION_MODEL || 'gemini-decision-1';
@@ -80,6 +84,8 @@ app.get('/api/health', (_req, res) => {
     geminiModel: GEMINI_MODEL,
     geminiChatModel: GEMINI_CHAT_MODEL,
     geminiSttModel: GEMINI_STT_MODEL,
+    geminiGroundingModel: GEMINI_GROUNDING_MODEL,
+    googleSearchGroundingEnabled: Boolean(aiClient || apiKeyClient),
     geminiConfigured: Boolean(aiClient),
     aiBackendMode,
     decisionApiConfigured: Boolean(GEMINI_DECISION_API_KEY),
@@ -90,6 +96,8 @@ app.get('/api/health', (_req, res) => {
     skillRegistrySyncedAt: skillStatus.lastSyncedAt,
     skillRegistryError: skillStatus.lastSyncError,
     registeredSkills: skillRegistry.listMetadata().map((s) => s.name),
+    contextCache: contextCacheManager.getStatus(),
+    ragEngine: ragEngine.getStatus(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -109,6 +117,63 @@ app.post('/api/skills/sync', async (_req, res) => {
     ...status,
     skills: skillRegistry.listMetadata(),
   });
+});
+
+// Async, non-blocking Grounding with Google Search (Vertex AI googleSearch tool)
+// Called out-of-band by the UI after primary Copilot / BOM / Debugger responses render.
+app.post('/api/gemini/grounding', geminiRateLimit, async (req, res) => {
+  const {
+    kind = 'chat',
+    boardName = 'ESP32 DevKit V1',
+    query = '',
+    context = '',
+  } = req.body || {};
+
+  const cleanQuery = String(query).trim().slice(0, 600);
+  if (!cleanQuery) {
+    return res.status(400).json({ error: 'Query is required for Google Search grounding.' });
+  }
+
+  const allowedKinds = new Set(['chat', 'bom', 'debug']);
+  const safeKind = allowedKinds.has(kind) ? kind : 'chat';
+
+  const result = await runGoogleSearchGrounding({
+    aiClient,
+    fallbackClient: apiKeyClient,
+    model: GEMINI_GROUNDING_MODEL,
+    fallbackModel: GEMINI_STT_FALLBACK_MODEL,
+    kind: safeKind,
+    boardName,
+    query: cleanQuery,
+    context,
+  });
+
+  return res.json(result);
+});
+
+// Vertex AI Context Caching status & telemetry
+app.get('/api/cache/status', (_req, res) => {
+  res.json(contextCacheManager.getStatus());
+});
+
+// Vertex AI RAG Engine status & on-demand datasheet retrieval endpoint
+app.get('/api/rag/status', (_req, res) => {
+  res.json(ragEngine.getStatus());
+});
+
+app.post('/api/rag/retrieve', geminiRateLimit, async (req, res) => {
+  const { query = '', boardId = 'esp32', topK = 3 } = req.body || {};
+  const cleanQuery = String(query).trim().slice(0, 600);
+  if (!cleanQuery) {
+    return res.status(400).json({ error: 'Query is required.' });
+  }
+  const result = await ragEngine.retrieve({
+    aiClient,
+    query: cleanQuery,
+    boardId: String(boardId || 'esp32'),
+    topK: Math.min(6, Math.max(1, Number(topK) || 3)),
+  });
+  return res.json(result);
 });
 
 // 0. Native Multimodal Audio Speech-to-Text (Gemini 3 Flash / 3.5 Flash Lite) tuned for hardware jargon
@@ -505,9 +570,8 @@ function buildHardwareChatContext(body) {
     .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.content || '').slice(0, 400)}`)
     .join('\n');
 
-  const promptText = [
-    systemPrompt,
-    skillsContext,
+  const staticSystemPrefix = [systemPrompt, skillsContext].filter(Boolean).join('\n\n');
+  const dynamicTurnPrompt = [
     `Active Board: ${boardName} (id=${activeBoardId}, firmware=${firmwareLabel} ${firmwareFilename})`,
     activeCase
       ? `Active Demo Project: ${activeCase.label} (id=${activeCase.id})${
@@ -526,6 +590,8 @@ function buildHardwareChatContext(body) {
   ]
     .filter(Boolean)
     .join('\n\n');
+
+  const promptText = [staticSystemPrefix, dynamicTurnPrompt].filter(Boolean).join('\n\n');
 
   const schema = {
     type: Type.OBJECT,
@@ -709,6 +775,7 @@ function buildHardwareChatContext(body) {
   return {
     cleanMsg,
     activeBoard,
+    activeBoardId,
     activeCase,
     boardState,
     wireAnalysis,
@@ -717,6 +784,9 @@ function buildHardwareChatContext(body) {
     boardName,
     firmwareLabel,
     firmwareFilename,
+    staticSystemPrefix,
+    skillsContext,
+    dynamicTurnPrompt,
     occupiedPins,
     pickFreeSafePin,
     promptText,
@@ -1156,11 +1226,42 @@ app.post('/api/gemini/chat-stream', geminiRateLimit, async (req, res) => {
     return;
   }
 
+  // Stage 1.5: Vertex AI RAG Engine datasheet & errata retrieval (fast fail-open, non-blocking)
+  const ragResult = await ragEngine.retrieve({
+    aiClient,
+    query: ctx.cleanMsg,
+    boardId: ctx.activeBoardId,
+    topK: 3,
+  });
+  const ragPromptBlock = ragEngine.formatPromptContext(ragResult);
+  const ragContextSummary =
+    ragResult?.chunks?.length > 0
+      ? {
+          engine: ragResult.engine,
+          latencyMs: ragResult.latencyMs,
+          chunks: ragResult.chunks.map((c) => ({
+            id: c.id,
+            title: c.title,
+            source: c.source,
+            score: c.score,
+          })),
+        }
+      : null;
+  const dynamicContentsWithRag = [ragPromptBlock, ctx.dynamicTurnPrompt].filter(Boolean).join('\n\n');
+
   if (aiClient) {
     for (const modelName of ctx.modelsToTry) {
       let thoughtText = '';
       let jsonText = '';
       let enteredApplyPhase = false;
+      let lastUsageMetadata = null;
+      const cacheRef = contextCacheManager.getOrWarmCache({
+        aiClient,
+        model: modelName,
+        boardId: ctx.activeBoardId,
+        staticSystemPrefix: ctx.staticSystemPrefix,
+        skillsText: '',
+      });
       try {
         sendEvent('meta', {
           mode: 'live',
@@ -1168,22 +1269,35 @@ app.post('/api/gemini/chat-stream', geminiRateLimit, async (req, res) => {
           thinkingLevel: 'MEDIUM',
           decisionGate,
           activeSkills: ctx.activeSkills,
-        });
-
-        const stream = await aiClient.models.generateContentStream({
-          model: modelName,
-          contents: ctx.promptText,
-          config: {
-            thinkingConfig: {
-              thinkingLevel: ThinkingLevel.MEDIUM,
-              includeThoughts: true,
-            },
-            responseMimeType: 'application/json',
-            responseSchema: ctx.schema,
+          ragContext: ragContextSummary,
+          contextCache: {
+            mode: cacheRef.mode,
+            cacheName: cacheRef.cacheName,
           },
         });
 
+        const streamConfig = {
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.MEDIUM,
+            includeThoughts: true,
+          },
+          responseMimeType: 'application/json',
+          responseSchema: ctx.schema,
+          ...(cacheRef.cacheName
+            ? { cachedContent: cacheRef.cacheName }
+            : { systemInstruction: ctx.staticSystemPrefix }),
+        };
+
+        const stream = await aiClient.models.generateContentStream({
+          model: modelName,
+          contents: dynamicContentsWithRag,
+          config: streamConfig,
+        });
+
         for await (const chunk of stream) {
+          if (chunk.usageMetadata) {
+            lastUsageMetadata = chunk.usageMetadata;
+          }
           const parts = chunk.candidates?.[0]?.content?.parts ?? [];
           for (const part of parts) {
             if (!part?.text) continue;
@@ -1201,12 +1315,19 @@ app.post('/api/gemini/chat-stream', geminiRateLimit, async (req, res) => {
         }
 
         const parsed = JSON.parse(jsonText.trim() || '{}');
+        const cacheTelemetry = contextCacheManager.recordUsage(
+          lastUsageMetadata,
+          cacheRef.mode,
+          cacheRef.cacheName,
+        );
         sendEvent('done', {
           mode: 'live',
           model: modelName,
           thinkingLevel: 'MEDIUM',
           decisionGate,
           activeSkills: ctx.activeSkills,
+          ragContext: ragContextSummary,
+          contextCache: cacheTelemetry,
           thinking:
             thoughtText.trim() ||
             `Evaluated ${ctx.boardName} pin constraints and mapped "${ctx.cleanMsg}" to board operations and ${ctx.firmwareLabel} logic.`,
@@ -1257,12 +1378,41 @@ app.post('/api/gemini/chat', geminiRateLimit, async (req, res) => {
     return res.json(buildIrrelevantFallbackPayload(ctx, decisionGate));
   }
 
+  const ragResult = await ragEngine.retrieve({
+    aiClient,
+    query: ctx.cleanMsg,
+    boardId: ctx.activeBoardId,
+    topK: 3,
+  });
+  const ragPromptBlock = ragEngine.formatPromptContext(ragResult);
+  const ragContextSummary =
+    ragResult?.chunks?.length > 0
+      ? {
+          engine: ragResult.engine,
+          latencyMs: ragResult.latencyMs,
+          chunks: ragResult.chunks.map((c) => ({
+            id: c.id,
+            title: c.title,
+            source: c.source,
+            score: c.score,
+          })),
+        }
+      : null;
+  const dynamicContentsWithRag = [ragPromptBlock, ctx.dynamicTurnPrompt].filter(Boolean).join('\n\n');
+
   if (aiClient) {
     for (const modelName of ctx.modelsToTry) {
+      const cacheRef = contextCacheManager.getOrWarmCache({
+        aiClient,
+        model: modelName,
+        boardId: ctx.activeBoardId,
+        staticSystemPrefix: ctx.staticSystemPrefix,
+        skillsText: '',
+      });
       try {
         const response = await aiClient.models.generateContent({
           model: modelName,
-          contents: ctx.promptText,
+          contents: dynamicContentsWithRag,
           config: {
             thinkingConfig: {
               thinkingLevel: ThinkingLevel.MEDIUM,
@@ -1270,6 +1420,9 @@ app.post('/api/gemini/chat', geminiRateLimit, async (req, res) => {
             },
             responseMimeType: 'application/json',
             responseSchema: ctx.schema,
+            ...(cacheRef.cacheName
+              ? { cachedContent: cacheRef.cacheName }
+              : { systemInstruction: ctx.staticSystemPrefix }),
           },
         });
 
@@ -1288,12 +1441,19 @@ app.post('/api/gemini/chat', geminiRateLimit, async (req, res) => {
             .trim() || response.text || '{}';
 
         const parsed = JSON.parse(jsonText);
+        const cacheTelemetry = contextCacheManager.recordUsage(
+          response.usageMetadata,
+          cacheRef.mode,
+          cacheRef.cacheName,
+        );
         return res.json({
           mode: 'live',
           model: modelName,
           thinkingLevel: 'MEDIUM',
           decisionGate,
           activeSkills: ctx.activeSkills,
+          ragContext: ragContextSummary,
+          contextCache: cacheTelemetry,
           thinking:
             thoughtText ||
             `Evaluated ${ctx.boardName} pin constraints and mapped "${ctx.cleanMsg}" to board operations and ${ctx.firmwareLabel} logic.`,
@@ -1701,4 +1861,6 @@ app.listen(PORT, '0.0.0.0', () => {
   );
   // Sync live active skills from Google Cloud Agent Registry / Skill Registry in the background
   void skillRegistry.syncFromGoogleCloud();
+  // Warm Vertex AI text-embedding-005 datasheet RAG index asynchronously in the background
+  ragEngine.warmEmbeddingsAsync(aiClient);
 });

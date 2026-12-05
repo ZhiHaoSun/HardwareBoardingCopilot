@@ -67,10 +67,13 @@ import {
   InventoryBomView,
   type GeminiAlternativeAdvice,
 } from './components/InventoryBomView';
+import type { GroundingResult } from './components/GroundingCitations';
 import type {
   ChatBoardOperation,
   ChatSendMeta,
+  ContextCacheInfo,
   DecisionGateInfo,
+  RagContextInfo,
   StudioChatMessage,
 } from './components/GeminiChatPanel';
 
@@ -116,11 +119,37 @@ export default function App() {
     '[info] Connect a physical USB ESP32 or switch to Virtual ESP32 mode to flash main.py.',
   ]);
 
-  // Gemini BOM & Debug responses
+  // Gemini BOM, Debug & Async Non-Blocking Google Search Grounding responses
   const [adviceMap, setAdviceMap] = useState<Record<string, GeminiAlternativeAdvice>>({});
+  const [bomGroundingMap, setBomGroundingMap] = useState<
+    Record<string, { loading: boolean; result: GroundingResult | null }>
+  >({});
   const [loadingAdviceId, setLoadingAdviceId] = useState<string | null>(null);
   const [debugDiagnosis, setDebugDiagnosis] = useState<GeminiDebugDiagnosis | null>(null);
   const [debugBusy, setDebugBusy] = useState(false);
+
+  // Detached, non-blocking helper for Vertex AI Google Search Grounding (never blocks UI actions)
+  const requestGroundingAsync = useCallback(
+    async (params: {
+      kind: 'chat' | 'bom' | 'debug';
+      boardName: string;
+      query: string;
+      context?: string;
+    }): Promise<GroundingResult | null> => {
+      try {
+        const res = await fetch('/api/gemini/grounding', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(params),
+        });
+        if (!res.ok) return null;
+        return (await res.json()) as GroundingResult;
+      } catch {
+        return null;
+      }
+    },
+    [],
+  );
 
   const appendLog = useCallback((line: string) => {
     setSerialLogs((prev) => [...prev.slice(-140), line]);
@@ -590,6 +619,8 @@ export default function App() {
           model?: string;
           decisionGate?: DecisionGateInfo | null;
           activeSkills?: string[];
+          ragContext?: RagContextInfo | null;
+          contextCache?: ContextCacheInfo | null;
           thinking?: string;
           reply?: string;
           operations?: ChatBoardOperation[];
@@ -645,6 +676,14 @@ export default function App() {
                         activeSkills: Array.isArray(parsed.activeSkills)
                           ? (parsed.activeSkills as string[])
                           : m.activeSkills,
+                        ragContext:
+                          parsed.ragContext && typeof parsed.ragContext === 'object'
+                            ? (parsed.ragContext as RagContextInfo)
+                            : m.ragContext,
+                        contextCache:
+                          parsed.contextCache && typeof parsed.contextCache === 'object'
+                            ? (parsed.contextCache as ContextCacheInfo)
+                            : m.contextCache,
                       }
                     : m,
                 ),
@@ -1086,6 +1125,7 @@ export default function App() {
           codeUpdated = true;
         }
 
+        const shouldRunAsyncGrounding = data.mode === 'live' && !data.decisionGate?.blocked;
         setChatMessages((prev) =>
           prev.map((m) =>
             m.id === streamMsgId
@@ -1099,12 +1139,37 @@ export default function App() {
                   mode: data.mode || m.mode,
                   decisionGate: data.decisionGate ?? m.decisionGate,
                   activeSkills: data.activeSkills ?? m.activeSkills,
+                  ragContext: data.ragContext ?? m.ragContext,
+                  contextCache: data.contextCache ?? m.contextCache,
                   appliedSummary,
                   codeUpdated,
+                  groundingLoading: shouldRunAsyncGrounding,
                 }
               : m,
           ),
         );
+
+        // Fire-and-forget async Google Search Grounding AFTER primary 3D & firmware update completes
+        if (shouldRunAsyncGrounding) {
+          void requestGroundingAsync({
+            kind: 'chat',
+            boardName: activeBoardProfile.name,
+            query: text,
+            context: [data.reply, ...appliedSummary].filter(Boolean).join(' | '),
+          }).then((grounding) => {
+            setChatMessages((prev) =>
+              prev.map((m) =>
+                m.id === streamMsgId
+                  ? {
+                      ...m,
+                      grounding: grounding?.grounded || grounding?.summary ? grounding : null,
+                      groundingLoading: false,
+                    }
+                  : m,
+              ),
+            );
+          });
+        }
       } catch (err) {
         setChatMessages((prev) =>
           prev.map((m) =>
@@ -1142,7 +1207,33 @@ export default function App() {
       behaviorOverrides,
       swappedMap,
       wireMetrics,
+      requestGroundingAsync,
     ],
+  );
+
+  const handleVerifyBomWithSearch = useCallback(
+    (item: ComponentItem) => {
+      setBomGroundingMap((prev) => ({
+        ...prev,
+        [item.id]: { loading: true, result: prev[item.id]?.result ?? null },
+      }));
+      const altLabel = item.alternative ? ` vs drop-in alternative ${item.alternative.name}` : '';
+      void requestGroundingAsync({
+        kind: 'bom',
+        boardName: activeBoardProfile.name,
+        query: `${item.name} (${item.sku})${altLabel}`,
+        context: `Protocol: ${item.protocol}, Rail: ${item.powerRail}, Studio price: $${item.unitPriceUsd.toFixed(2)}`,
+      }).then((grounding) => {
+        setBomGroundingMap((prev) => ({
+          ...prev,
+          [item.id]: {
+            loading: false,
+            result: grounding?.grounded || grounding?.summary ? grounding : null,
+          },
+        }));
+      });
+    },
+    [activeBoardProfile.name, requestGroundingAsync],
   );
 
   const handleRequestGeminiAlternative = useCallback(
@@ -1186,6 +1277,8 @@ export default function App() {
               ...data.suggestion,
             },
           }));
+          // Non-blocking async Google Search grounding for live market pricing & datasheet verification
+          handleVerifyBomWithSearch(item);
         }
       } catch (err) {
         appendLog(`[error] Gemini alternative query failed: ${String(err)}`);
@@ -1193,7 +1286,7 @@ export default function App() {
         setLoadingAdviceId(null);
       }
     },
-    [activeBoardProfile, resolvedAll, attachedViews, appendLog],
+    [activeBoardProfile, resolvedAll, attachedViews, appendLog, handleVerifyBomWithSearch],
   );
 
   const handleApplySwap = useCallback(
@@ -1312,6 +1405,7 @@ export default function App() {
           mode: data.mode,
           model: data.model,
           ...data.diagnosis,
+          groundingLoading: true,
         };
         setDebugDiagnosis(diag);
         if (diag.offendingPin) {
@@ -1322,6 +1416,23 @@ export default function App() {
             diag.offendingPin ? ` (highlighted ${diag.offendingPin} on 3D board)` : ''
           }`,
         );
+        // Fire-and-forget async Google Search grounding for official datasheet / MicroPython / Arduino references
+        void requestGroundingAsync({
+          kind: 'debug',
+          boardName: activeBoardProfile.name,
+          query: `${diag.rootCause}${diag.offendingPin ? ` (${diag.offendingPin})` : ''}`,
+          context: tracebackText.slice(0, 400),
+        }).then((grounding) => {
+          setDebugDiagnosis((prev) =>
+            prev && prev.rootCause === diag.rootCause
+              ? {
+                  ...prev,
+                  grounding: grounding?.grounded || grounding?.summary ? grounding : null,
+                  groundingLoading: false,
+                }
+              : prev,
+          );
+        });
       }
     } catch (err) {
       appendLog(`[error] Gemini debug request failed: ${String(err)}`);
@@ -1663,8 +1774,10 @@ export default function App() {
             totalCostUsd={totalCostUsd}
             powerBudget={powerBudget}
             adviceMap={adviceMap}
+            bomGroundingMap={bomGroundingMap}
             loadingAdviceId={loadingAdviceId}
             onRequestGeminiAlternative={handleRequestGeminiAlternative}
+            onVerifyBomWithSearch={handleVerifyBomWithSearch}
             onApplySwap={handleApplySwap}
             onRevertSwap={handleRevertSwap}
             onToggleAttach={toggleAttach}

@@ -24,6 +24,7 @@ RUN if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit
 COPY --from=builder /app/dist ./dist
 COPY server ./server
 COPY skills ./skills
+COPY datasheets ./datasheets
 
 RUN chown -R node:node /app
 USER node

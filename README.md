@@ -51,9 +51,12 @@ Building embedded hardware still forces engineers, makers, and students to stitc
 | **Google Cloud Agent Registry / Skill Registry (`agentregistry.googleapis.com`)** | **Live Versioned Hardware Knowledge (`STATE_ACTIVE`):** Hosts 5 security-scanned Agent Skills (`private-board-esp32-devkit-v1`, `private-board-arduino-uno-r3`, `private-board-esp32-s3-box`, `private-hardware-components-catalog`, `private-spatial-wiring-and-layout`), synced live on Cloud Run via Metadata Server ADC with automatic local `skills/*/SKILL.md` fallback. |
 | **Vertex AI `gemini-4-neon` (`@google/genai`)** | **Stage 2 Hardware Architect, Spatial Wire Optimizer & Song Composer:** Runs with `ThinkingLevel.MEDIUM` and `includeThoughts: true`, streaming live chain-of-thought reasoning over **SSE (`POST /api/gemini/chat-stream`)** alongside strict `responseSchema` outputs (`operations[]`, `lightShowPattern`, `songConfig`, `updatedCode`). |
 | **Gemini Flash (`gemini-3-flash-preview` / `gemini-3.5-flash-lite`)** | Powers **Hardware-Tuned Voice STT** (`POST /api/gemini/transcribe` with live 10-bar Web Audio waveform & RMS silence gating), **BOM Drop-In Alternative Advisor** (`/api/gemini/suggest-alternative`), and **Serial Traceback Debugger** (`/api/gemini/debug-serial`). |
+| **Vertex AI Grounding with Google Search (`tools: [{ googleSearch: {} }]`)** | **Async Non-Blocking Fact & Price Grounding (`POST /api/gemini/grounding`):** Runs out-of-band after primary Copilot, BOM, and Serial Debugger responses render—hydrating clickable Google Search datasheet, errata, and live retail pricing citations (`groundingMetadata.groundingChunks`) with 10-minute caching and zero UI blocking. |
+| **Vertex AI Context Caching (`server/contextCache.mjs`)** | **Explicit + Implicit Prefix Caching (`GET /api/cache/status`):** Separates static board specs & Skill Registry instructions into a deterministic prefix for automatic Vertex AI implicit KV caching while warming explicit 1-hour `aiClient.caches.create(...)` caches in the background and tracking `cachedContentTokenCount` hits. |
+| **Vertex AI RAG Engine (`server/ragEngine.mjs`)** | **3-Tier Datasheet & Errata Retrieval (`GET /api/rag/status`, `POST /api/rag/retrieve`):** Queries managed Vertex AI RAG Engine (`:retrieveContexts` via `VERTEX_RAG_CORPUS`) → Vertex AI `text-embedding-005` vector retrieval over [`datasheets/hardware-rag-corpus.json`](./datasheets/hardware-rag-corpus.json) (16 curated electrical/errata chunks) → sub-2ms lexical fallback. |
 | **Google Cloud Run + Artifact Registry** | Single-container Node.js/Express + React/Vite deployment with zero-config ADC for Vertex AI & Agent Registry, plus automatic `https://*.run.app` TLS satisfying Chrome's Secure Context requirement for physical **WebSerial** flashing. |
 
-### Multi-Model Gemini & Google Cloud Skill Registry Pipeline
+### Multi-Model Gemini, Skill Registry, RAG & Caching Pipeline
 
 ```mermaid
 flowchart LR
@@ -62,10 +65,12 @@ flowchart LR
     STT --> API
     API --> GATE["Stage 1: Gemini Decisions API<br/>gemini-decision-1 · 0 output tokens"]
     GATE -- "P(not hardware) >= 75%" --> BLOCK["Filtered Fallback Reply<br/>Zero traffic to Neon"]
-    GATE -- "P(not hardware) < 75%" --> SKILLS["Google Cloud Skill Registry<br/>agentregistry.googleapis.com<br/>(Active Board + Catalog + Spatial)"]
-    SKILLS --> NEON["Stage 2: Vertex AI gemini-4-neon<br/>ThinkingLevel.MEDIUM + JSON Schema"]
+    GATE -- "P(not hardware) < 75%" --> SKILLS["Google Cloud Skill Registry +<br/>Vertex AI RAG Engine (Datasheets)"]
+    SKILLS --> CACHE["Vertex AI Context Cache<br/>(Explicit + Implicit Prefix)"]
+    CACHE --> NEON["Stage 2: Vertex AI gemini-4-neon<br/>ThinkingLevel.MEDIUM + JSON Schema"]
     NEON -- "SSE event: thought" --> UI["Live Thinking Drawer"]
     NEON -- "SSE event: done (ops + songConfig)" --> SCENE["3D PCB + Wire Optimizer +<br/>Live Piezo/OLED + Synced Firmware"]
+    SCENE -. "Async non-blocking<br/>POST /api/gemini/grounding" .-> GS["Vertex AI Google Search Grounding<br/>Live Datasheet & Price Citations"]
 ```
 
 ---

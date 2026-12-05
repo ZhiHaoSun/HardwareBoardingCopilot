@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeftRight, ExternalLink, Package, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowLeftRight, ExternalLink, Globe, Package, RotateCcw, Sparkles } from 'lucide-react';
 import {
   GALLERY_COMPONENTS,
   getEcommerceLinks,
@@ -9,6 +9,7 @@ import {
 } from '../data/catalog';
 import { getBoardProfile, type BoardId } from '../data/boardProfiles';
 import type { PowerBudgetReport } from '../engine/powerBudget';
+import { GroundingCitations, type GroundingResult } from './GroundingCitations';
 
 export interface GeminiAlternativeAdvice {
   componentId: string;
@@ -22,6 +23,8 @@ export interface GeminiAlternativeAdvice {
   compatiblePin: string;
   driverChangeSummary: string;
   rationale: string;
+  grounding?: GroundingResult | null;
+  groundingLoading?: boolean;
 }
 
 interface InventoryBomViewProps {
@@ -33,8 +36,10 @@ interface InventoryBomViewProps {
   totalCostUsd: number;
   powerBudget: PowerBudgetReport;
   adviceMap: Record<string, GeminiAlternativeAdvice>;
+  bomGroundingMap: Record<string, { loading: boolean; result: GroundingResult | null }>;
   loadingAdviceId: string | null;
   onRequestGeminiAlternative: (item: ComponentItem) => void;
+  onVerifyBomWithSearch: (item: ComponentItem) => void;
   onApplySwap: (baseId: string) => void;
   onRevertSwap: (baseId: string) => void;
   onToggleAttach: (baseId: string) => void;
@@ -50,8 +55,10 @@ export function InventoryBomView({
   totalCostUsd,
   powerBudget,
   adviceMap,
+  bomGroundingMap,
   loadingAdviceId,
   onRequestGeminiAlternative,
+  onVerifyBomWithSearch,
   onApplySwap,
   onRevertSwap,
   onToggleAttach,
@@ -369,6 +376,15 @@ export function InventoryBomView({
                             </button>
                             <button
                               type="button"
+                              onClick={() => onVerifyBomWithSearch(baseItem)}
+                              className="inline-flex items-center gap-1.5 font-medium text-sky-300 transition-colors duration-200 ease-studio hover:text-sky-200"
+                              title="Run async non-blocking Google Search grounding for live market pricing and datasheet specs"
+                            >
+                              <Globe className="h-3.5 w-3.5 text-sky-400" />
+                              {bomGroundingMap[baseItem.id]?.loading ? 'Searching...' : 'Verify price'}
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => onApplySwap(baseItem.id)}
                               className="inline-flex items-center gap-1.5 font-semibold text-emerald-400 transition-colors duration-200 ease-studio hover:text-emerald-300"
                             >
@@ -376,6 +392,14 @@ export function InventoryBomView({
                               Swap part
                             </button>
                           </div>
+
+                          <GroundingCitations
+                            grounding={bomGroundingMap[baseItem.id]?.result ?? advice?.grounding}
+                            loading={
+                              bomGroundingMap[baseItem.id]?.loading || advice?.groundingLoading
+                            }
+                            compact
+                          />
                         </div>
                       ) : (
                         <span className="text-bench-muted">None needed</span>

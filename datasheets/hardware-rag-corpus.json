@@ -1,0 +1,146 @@
+[
+  {
+    "id": "esp32-input-only-strapping",
+    "boardId": "esp32",
+    "category": "pinout-errata",
+    "title": "ESP32-WROOM-32 Input-Only & Boot Strapping Pin Errata",
+    "source": "Espressif ESP32 Datasheet §2.4",
+    "tags": ["esp32", "gpio34", "gpio35", "gpio36", "gpio39", "gpio12", "gpio0", "strapping", "pwm"],
+    "content": "GPIO34, GPIO35, GPIO36 (VP), and GPIO39 (VN) on ESP32-WROOM-32 are strictly input-only with no output driver and no internal pull-up/pull-down resistors. Driving LEDs, buzzers, servos, or NeoPixels on these pins raises ValueError in MicroPython. Boot strapping pins GPIO0, GPIO2, GPIO5, GPIO12 (MTDI), and GPIO15 are sampled at reset; pulling GPIO12 HIGH switches internal flash voltage to 1.8V and prevents booting."
+  },
+  {
+    "id": "esp32-adc2-wifi-conflict",
+    "boardId": "esp32",
+    "category": "analog-errata",
+    "title": "ESP32 ADC1 vs ADC2 Wi-Fi Coexistence",
+    "source": "Espressif ESP-IDF ADC Programming Guide",
+    "tags": ["esp32", "adc", "adc1", "adc2", "wifi", "ldr", "potentiometer", "gpio32", "gpio33"],
+    "content": "ADC2 pins (GPIO0, 2, 4, 12-15, 25-27) cannot be read reliably when Wi-Fi is active on ESP32. Always route analog sensors such as Photoresistor (LDR) or 10k Potentiometer to ADC1 channels (GPIO32, GPIO33, GPIO34, GPIO35, GPIO36, GPIO39) using ADC.ATTN_11DB for full 0-3.3V range."
+  },
+  {
+    "id": "esp32-power-ldo-usb",
+    "boardId": "esp32",
+    "category": "power-budget",
+    "title": "ESP32 DevKit V1 AMS1117-3.3 LDO & USB 5V Rail Limits",
+    "source": "AMS1117-3.3 & USB 2.0 Power Specification",
+    "tags": ["esp32", "power", "ldo", "5v", "3v3", "brownout", "servo", "neopixel", "usb"],
+    "content": "ESP32 DevKit V1 draws ~160-240 mA active (up to 350 mA Wi-Fi TX peaks). The onboard AMS1117-3.3 regulator supports ~600-800 mA thermal max; USB 2.0 VBUS is capped at 500 mA. High-current 5V peripherals like SG90 servo (220 mA peak) plus WS2812B 8-LED ring (160-480 mA full white) can trigger brownout resets unless powered via external 5V 2A supply with common GND and a 470-1000 uF bulk capacitor."
+  },
+  {
+    "id": "uno-pwm-timers",
+    "boardId": "arduino-uno",
+    "category": "pinout-errata",
+    "title": "Arduino Uno R3 (ATmega328P) Hardware PWM & Timer Conflicts",
+    "source": "Microchip ATmega328P Datasheet §14-16",
+    "tags": ["arduino", "uno", "pwm", "timer", "servo", "tone", "d3", "d5", "d6", "d9", "d10", "d11", "d4"],
+    "content": "Hardware PWM via analogWrite() on Arduino Uno R3 works ONLY on D3, D5, D6, D9, D10, and D11. Calling analogWrite() on non-PWM pins like D4 or D7 produces digital HIGH/LOW only. Timer conflicts: Servo.h uses Timer1 (disabling PWM on D9 and D10); tone() uses Timer2 (disabling PWM on D3 and D11)."
+  },
+  {
+    "id": "uno-3v3-ldo-limit",
+    "boardId": "arduino-uno",
+    "category": "power-budget",
+    "title": "Arduino Uno R3 50 mA 3.3V LP2985 Regulator Limit",
+    "source": "Arduino Uno Rev3 Reference Schematic",
+    "tags": ["arduino", "uno", "3v3", "50ma", "ldo", "power", "oled", "bme280", "vl53l0x"],
+    "content": "The Arduino Uno R3 3.3V rail is supplied by an LP2985-33DBVR rated for 50 mA nominal (150 mA absolute max). Keep combined 3.3V peripherals (OLED ~20 mA, BME280 ~1 mA, VL53L0X ~20 mA) under 50 mA, and connect 5V devices (SG90 Servo, WS2812B Ring, HC-SR04) strictly to the 5V pin."
+  },
+  {
+    "id": "s3-box-lcd-revisions",
+    "boardId": "esp32-s3-box",
+    "category": "display-hardware",
+    "title": "ESP32-S3-BOX vs BOX-3 Built-in 2.4-inch SPI LCD Pin Differences",
+    "source": "Espressif ESP-BOX Hardware Reference",
+    "tags": ["esp32-s3-box", "box-3", "lcd", "ili9342c", "st7789", "gpio45", "gpio47", "gpio48", "pmod"],
+    "content": "ESP32-S3-BOX uses SPI2 on SCK=IO7, MOSI=IO6, CS=IO5, DC=IO4, RST=IO48 (active-LOW), and BL=IO45 (active-HIGH). ESP32-S3-BOX-3 changes backlight to BL=IO47 and reset polarity to active-HIGH on IO48. Firmware should drive both BL pins and pulse RST safely so both hardware revisions illuminate cleanly. Never reuse IO4-IO7, IO45, IO47, IO48, or UART0 (IO43/IO44) for external Pmod peripherals."
+  },
+  {
+    "id": "neopixel-ws2812b-sk6812",
+    "boardId": "all",
+    "category": "component-datasheet",
+    "title": "WS2812B & SK6812 8-LED NeoPixel Ring Timing, Power & Boot State",
+    "source": "Worldsemi WS2812B / Opsco SK6812 Datasheet",
+    "tags": ["neopixel", "ws2812b", "sk6812", "rgb", "rgbw", "ring", "5v", "rmt", "330ohm"],
+    "content": "WS2812B (bpp=3) and SK6812 RGBW (bpp=4) rings use 800 kHz single-wire NRZ timing (RMT peripheral on ESP32). Add a 330-470 ohm series resistor on DIN and a 100-470 uF capacitor across 5V/GND. Always call ring.fill((0,0,0)); ring.write() (MicroPython) or ring.clear(); ring.show() (Arduino) in setup() so LEDs stay unlit at boot until firmware triggers them."
+  },
+  {
+    "id": "oled-ssd1306-sh1106-i2c",
+    "boardId": "all",
+    "category": "component-datasheet",
+    "title": "SSD1306 (0.96\") & SH1106 (1.3\") I2C OLED Bus Sharing",
+    "source": "Solomon Systech SSD1306 / Sino Wealth SH1106 Datasheet",
+    "tags": ["oled", "ssd1306", "sh1106", "i2c", "0x3c", "sda", "scl", "enodev"],
+    "content": "Both SSD1306 and SH1106 128x64 OLED modules default to I2C address 0x3C on 3.3V (~20 mA typical). OSError ENODEV usually means swapped SDA/SCL lines (ESP32: GPIO21/22, Uno: A4/A5, S3-BOX: GPIO8/18), missing 3.3V power, or SoftI2C freq > 400 kHz. SH1106 uses a 132-pixel RAM controller requiring a 2-pixel column offset."
+  },
+  {
+    "id": "hcsr04-voltage-level-vl53l0x",
+    "boardId": "all",
+    "category": "component-datasheet",
+    "title": "HC-SR04 5V ECHO Level Shifting & VL53L0X I2C Upgrade",
+    "source": "HC-SR04 / STMicroelectronics VL53L0X Datasheet",
+    "tags": ["ultrasonic", "hcsr04", "vl53l0x", "tof", "5v", "3v3", "voltage divider", "distance"],
+    "content": "HC-SR04 requires 5V VCC and outputs a 5V pulse on ECHO. On 3.3V MCUs (ESP32 / ESP32-S3-BOX), place a 1k/2k ohm resistor divider on ECHO to protect GPIO inputs. Swapping to VL53L0X Laser ToF (3.3V I2C 0x29) eliminates level shifting and frees 2 digital pins."
+  },
+  {
+    "id": "dht22-vs-bme280",
+    "boardId": "all",
+    "category": "component-datasheet",
+    "title": "DHT22 1-Wire Sampling Rate vs BME280 I2C Drop-In",
+    "source": "Aosong AM2302 (DHT22) / Bosch BME280 Datasheet",
+    "tags": ["dht22", "bme280", "temperature", "humidity", "i2c", "0x76", "pullup"],
+    "content": "DHT22 requires a 4.7k-10k pull-up on DATA and must not be polled faster than once every 2 seconds (polling faster throws OSError ETIMEDOUT). Swapping to BME280 (I2C 0x76, 3.3V) shares the OLED I2C bus, adds barometric pressure, and eliminates 1-Wire timing sensitivity."
+  },
+  {
+    "id": "piezo-buzzer-pwm-melody",
+    "boardId": "all",
+    "category": "component-datasheet",
+    "title": "Passive vs Active Piezo Buzzer Musical Frequency Control",
+    "source": "Murata Piezo Sounder Application Note",
+    "tags": ["buzzer", "piezo", "passive", "active", "pwm", "melody", "tone", "jingle", "birthday"],
+    "content": "Passive piezo buzzers require a variable-frequency PWM square wave (50% duty cycle, e.g. 262 Hz C4 to 784 Hz G5) to play melodies such as Jingle Bells or Happy Birthday. Active buzzers contain an internal ~2.2-2.4 kHz oscillator and only accept digital ON/OFF beeps (cannot vary musical pitch)."
+  },
+  {
+    "id": "servo-sg90-mg90s-pwm",
+    "boardId": "all",
+    "category": "component-datasheet",
+    "title": "SG90 & MG90S Micro Servo 50 Hz PWM Pulse Width & Current Spikes",
+    "source": "TowerPro SG90 / MG90S Specification",
+    "tags": ["servo", "sg90", "mg90s", "50hz", "pwm", "duty", "5v", "current"],
+    "content": "SG90 and MG90S servos expect 50 Hz PWM (20 ms period) with 0.5 ms (0 deg) to 2.5 ms (180 deg) pulse widths (MicroPython 10-bit duty ~26 to 128; center ~77). Stall current can reach 400-650 mA on 5V; keep duty transitions brief to prevent USB brownouts."
+  },
+  {
+    "id": "rotary-encoder-vs-pot",
+    "boardId": "all",
+    "category": "component-datasheet",
+    "title": "KY-040 Rotary Encoder Quadrature Decoding vs 10k Potentiometer",
+    "source": "Bourns PEC11 / KY-040 Module Reference",
+    "tags": ["rotary", "ky-040", "encoder", "potentiometer", "adc1", "debounce"],
+    "content": "KY-040 uses two phase-shifted digital pins (CLK, DT) with internal pull-ups to detect rotation direction. Swapping to a 10k linear potentiometer frees one GPIO pin and provides absolute analog position on an ADC1 input."
+  },
+  {
+    "id": "ldr-vs-bh1750",
+    "boardId": "all",
+    "category": "component-datasheet",
+    "title": "LDR Analog Voltage Divider vs BH1750 Digital Lux Sensor",
+    "source": "ROHM BH1750FVI Datasheet",
+    "tags": ["ldr", "photoresistor", "bh1750", "lux", "light", "adc1", "i2c", "0x23"],
+    "content": "An LDR module outputs an uncalibrated analog voltage read via ADC1 (<1600 on ESP32 12-bit or <380 on Uno 10-bit indicates dark/night mode). Upgrading to BH1750 (I2C 0x23, 3.3V) provides calibrated 1-65535 lux readings on the shared I2C bus."
+  },
+  {
+    "id": "spatial-wiring-planar-routing",
+    "boardId": "all",
+    "category": "layout-rules",
+    "title": "Planar Zero-Crossing Breadboard & Jumper Wire Routing",
+    "source": "Hardware Boarding Copilot Spatial Routing Standard",
+    "tags": ["wiring", "crossings", "untangle", "layout", "spatial", "harness", "i2c", "z-order"],
+    "content": "To eliminate signal wire crossings and cross-PCB jumpers: place each peripheral on the same side (left X<0 or right X>0) as its assigned MCU header pin, balance movable peripherals across both headers, sort components monotonically by header pin Z-coordinate from top to bottom, and order paired bus terminals (SDA/SCL, TRIG/ECHO, CLK/DT) to match board pin order."
+  },
+  {
+    "id": "webserial-micropython-raw-repl",
+    "boardId": "esp32",
+    "category": "flashing-protocol",
+    "title": "Chrome WebSerial MicroPython Raw REPL Safe Chunked Flashing",
+    "source": "MicroPython Raw REPL Protocol & W3C WebSerial API",
+    "tags": ["webserial", "repl", "flash", "main.py", "usb", "cdc", "https", "cp2102"],
+    "content": "Chrome WebSerial requires HTTPS (provided automatically by Cloud Run *.run.app). To flash main.py reliably over ESP32-S3 native USB-CDC or CP2102 at 115200 baud: interrupt with Ctrl-C, enter Raw REPL via Ctrl-A, verify 'raw REPL; CTRL-B to exit' banner, write base64/text chunks in <=64-byte packets with short pacing delays, verify written file size, and soft-reboot with Ctrl-D."
+  }
+]
