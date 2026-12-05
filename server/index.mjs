@@ -482,6 +482,7 @@ function buildHardwareChatContext(body) {
     '- "always_on", "always_off", "blink".',
     '- "flash_wave_1", "flash_wave_2", "flash_wave_3", "flash_wave_4": staggered multi-color flash shine synchronized to the Color Light Show OLED visualizer.',
     '- "shimmer": sparkling shimmer flash shine effect.',
+    'NOTE for NeoPixel Ring ("neopixel-ring"): it starts completely OFF by default when placed on the board and only lights up & rings when triggered by firmware code/behavior (e.g. "on_milestone", "on_jump", "on_game_over", "when_button_pressed", "always_on", "blink", "shimmer", "flash_wave_1"). Set the matching behavior (and optional hex color) whenever the user asks the NeoPixel Ring to light up or ring.',
     'If the active demo project is Color Light Show (bulb-lightshow), you may also set lightShowPattern to "CHASE", "SPARKLE", "STROBE", or "BREATHE" when requested.',
     'Always be aware of BOTH Active Board and Active Demo Project and tailor your answer, pin choices, and behaviors to them.',
     'Always ensure button-tactile is attached if a behavior depends on pressing a button, and oled-ssd1306 is attached if a behavior depends on Dino game events or the OLED visualizer.',

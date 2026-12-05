@@ -297,12 +297,47 @@ export function generateArduinoCode(
 
   if (neopixel) {
     lines.push('');
+    lines.push('void clearRing() {');
+    lines.push('  ring.clear();');
+    lines.push('  ring.show();');
+    lines.push('}');
+    lines.push('');
     lines.push('void pulseRing(unsigned int step) {');
     lines.push('  for (int i = 0; i < 8; i++) {');
     lines.push('    uint32_t c = ((i + step) % 2 == 0) ? ring.Color(0, 160, 255) : ring.Color(180, 40, 255);');
     lines.push('    ring.setPixelColor(i, c);');
     lines.push('  }');
     lines.push('  ring.show();');
+    lines.push('}');
+    let ringExpr = '(score > 0 && (score % 100) < 15)';
+    if (neopixel.behavior === 'on_game_over') ringExpr = 'isGameOver';
+    else if (neopixel.behavior === 'when_not_game_over') ringExpr = '!isGameOver';
+    else if (neopixel.behavior === 'blink_on_game_over') ringExpr = '(isGameOver && ((nowMs / 140) % 2 == 0))';
+    else if (neopixel.behavior === 'on_jump') ringExpr = 'isJumping';
+    else if (neopixel.behavior === 'on_milestone') ringExpr = '(score > 0 && (score % 100) < 15)';
+    else if (neopixel.behavior === 'when_night') ringExpr = 'isNight';
+    else if (neopixel.behavior === 'when_near') ringExpr = '(distCm < 15.0f)';
+    else if (neopixel.behavior === 'when_button_pressed') ringExpr = 'isBtnPressed';
+    else if (neopixel.behavior === 'when_button_not_pressed') ringExpr = '!isBtnPressed';
+    else if (neopixel.behavior === 'always_on') ringExpr = 'true';
+    else if (neopixel.behavior === 'always_off') ringExpr = 'false';
+    else if (neopixel.behavior === 'blink') ringExpr = '((nowMs / 350) % 2 == 0)';
+    else if (
+      neopixel.behavior === 'shimmer' ||
+      neopixel.behavior === 'flash_wave_1' ||
+      neopixel.behavior === 'flash_wave_2' ||
+      neopixel.behavior === 'flash_wave_3' ||
+      neopixel.behavior === 'flash_wave_4'
+    ) {
+      ringExpr = '(sin(nowMs / 140.0f) > 0.0f)';
+    }
+    lines.push('');
+    lines.push('void updateRing(bool isJumping, bool isBtnPressed, bool isGameOver, bool isNight, float distCm, unsigned int score, unsigned long nowMs) {');
+    lines.push(`  if (${ringExpr}) {`);
+    lines.push('    pulseRing(nowMs / 120);');
+    lines.push('  } else {');
+    lines.push('    clearRing();');
+    lines.push('  }');
     lines.push('}');
   }
 
@@ -352,7 +387,8 @@ export function generateArduinoCode(
   }
   if (neopixel) {
     lines.push('  ring.begin();');
-    lines.push('  ring.show();');
+    lines.push('  ring.clear();');
+    lines.push('  ring.show(); // Start OFF until code triggers ring');
   }
   if (servo) {
     lines.push('  trophyServo.attach(PIN_SERVO);');
@@ -434,6 +470,11 @@ export function generateArduinoCode(
     lines.push('  for (int i = 0; i < LAMP_COUNT; i++) {');
     lines.push('    analogWrite(LAMP_PINS[i], (int)(levels[i % 4] * 255));');
     lines.push('  }');
+    if (neopixel && neopixel.behavior !== 'default' && neopixel.behavior !== 'always_off') {
+      lines.push('  updateRing(false, btnPressed, false, false, 999.0f, 0, millis());');
+    } else if (neopixel) {
+      lines.push('  // NeoPixel ring stays OFF until code or behavior explicitly triggers it');
+    }
     if (oled) {
       lines.push('  display.clearDisplay();');
       lines.push('  display.setCursor(0, 0);');
@@ -475,6 +516,9 @@ export function generateArduinoCode(
     lines.push('      bool lit = (idx % max(1, LAMP_COUNT) == i) || (idx == 10);');
     lines.push('      analogWrite(LAMP_PINS[i], lit ? 245 : 22);');
     lines.push('    }');
+    if (neopixel && neopixel.behavior !== 'always_off') {
+      lines.push('    pulseRing(idx);');
+    }
     if (oled) {
       lines.push('    display.clearDisplay();');
       lines.push('    display.setCursor(2, 0);');
@@ -499,6 +543,9 @@ export function generateArduinoCode(
     }
     lines.push('    delay(JINGLE_GAP[idx]);');
     lines.push('  }');
+    if (neopixel) {
+      lines.push('  clearRing(); // Turn ring OFF once melody finishes');
+    }
     lines.push('}');
     lines.push('');
     lines.push('void loop() {');
@@ -545,6 +592,9 @@ export function generateArduinoCode(
   lines.push('      score = 0;');
   lines.push('    }');
   lines.push('    updateLamps(false, btnPressed, true, nightMode, distCm, score, nowMs);');
+  if (neopixel) {
+    lines.push('    updateRing(false, btnPressed, true, nightMode, distCm, score, nowMs);');
+  }
   lines.push('    delay(33);');
   lines.push('    return;');
   lines.push('  }');
@@ -570,7 +620,7 @@ export function generateArduinoCode(
   lines.push('  updateLamps(dinoY > 0.0f, btnPressed, gameOver, nightMode, distCm, score, nowMs);');
   lines.push('  score++;');
   if (neopixel) {
-    lines.push('  if (score % 100 == 0) pulseRing(score / 100);');
+    lines.push('  updateRing(dinoY > 0.0f, btnPressed, gameOver, nightMode, distCm, score, nowMs);');
   }
   if (servo) {
     lines.push('  if (score % 100 == 0) waveServo();');

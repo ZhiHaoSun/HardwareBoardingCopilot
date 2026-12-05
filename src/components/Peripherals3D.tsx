@@ -31,6 +31,7 @@ export interface SimulationVisualState {
   temperatureC: number;
   humidityPct: number;
   ultrasonicCm: number;
+  codeRingMode: 'off' | 'reactive' | 'unconditional';
 }
 
 interface Peripherals3DProps {
@@ -135,6 +136,8 @@ function PeripheralMesh({
   const buttonCapRef = useRef<THREE.Mesh | null>(null);
   const buttonDepressRef = useRef(0);
   const neoRefs = useRef<(THREE.MeshStandardMaterial | null)[]>([]);
+  const neoHaloRef = useRef<THREE.Mesh | null>(null);
+  const neoLightRef = useRef<THREE.PointLight | null>(null);
   const rotaryKnobRef = useRef<THREE.Group | null>(null);
 
   useEffect(() => {
@@ -306,21 +309,152 @@ function PeripheralMesh({
       buttonCapRef.current.position.y = 0.19 - buttonDepressRef.current * 0.08;
     }
 
-    // 5. WS2812B / SK6812 8-LED RGB(W) Ring Animation
+    // 5. WS2812B / SK6812 8-LED RGB(W) Ring — Unlit by default; lights up & rings ONLY when code triggers it
     if (component.baseId === 'neopixel-ring') {
       const isSk6812 = component.effectiveId === 'sk6812-ring';
-      for (let i = 0; i < 8; i++) {
-        const mat = neoRefs.current[i];
-        if (!mat) continue;
-        const phase = (t * (2.5 + sim.milestonePulse * 6) + i / 8) % 1;
-        const color = new THREE.Color().setHSL(
-          isSk6812 ? 0.52 + phase * 0.16 : phase,
-          isSk6812 ? 0.55 : 0.95,
-          isSk6812 ? 0.68 : 0.55,
-        );
-        mat.color.copy(color);
-        mat.emissive.copy(color);
-        mat.emissiveIntensity = 0.7 + sim.milestonePulse * 2.5 + sim.jumpPulse * 0.8;
+      let ringIntensity = 0;
+
+      if (sim.codeRingMode === 'off') {
+        ringIntensity = 0;
+      } else if (sim.codeRingMode === 'unconditional' && component.behavior === 'default') {
+        ringIntensity = 1;
+      } else {
+        switch (component.behavior) {
+          case 'always_on':
+            ringIntensity = 1;
+            break;
+          case 'always_off':
+            ringIntensity = 0;
+            break;
+          case 'blink':
+            ringIntensity = Math.sin(t * 6.283) > 0 ? 1 : 0;
+            break;
+          case 'on_jump':
+            ringIntensity = sim.jumpPulse;
+            break;
+          case 'on_game_over':
+            ringIntensity = sim.isGameOver ? 1 : 0;
+            break;
+          case 'when_not_game_over':
+            ringIntensity = sim.isGameOver ? 0 : 1;
+            break;
+          case 'blink_on_game_over':
+            ringIntensity = sim.isGameOver && Math.sin(t * 14) > 0 ? 1 : 0;
+            break;
+          case 'on_milestone':
+            ringIntensity = sim.milestonePulse;
+            break;
+          case 'when_night':
+            ringIntensity = sim.nightMode ? 1 : 0;
+            break;
+          case 'when_near':
+            ringIntensity = sim.ultrasonicCm < 15 ? 1 : 0;
+            break;
+          case 'when_button_pressed':
+            ringIntensity = sim.buttonPressed ? 1 : 0;
+            break;
+          case 'when_button_not_pressed':
+            ringIntensity = sim.buttonPressed ? 0 : 1;
+            break;
+          case 'flash_wave_1':
+            ringIntensity =
+              sim.activeCaseId === 'jingle-bells'
+                ? sim.jinglePlaying
+                  ? 1
+                  : 0
+                : computeLightShowIntensity(0, t, sim.rotarySpeed, sim.lightShowPattern);
+            break;
+          case 'flash_wave_2':
+            ringIntensity =
+              sim.activeCaseId === 'jingle-bells'
+                ? sim.jinglePlaying
+                  ? 1
+                  : 0
+                : computeLightShowIntensity(1, t, sim.rotarySpeed, sim.lightShowPattern);
+            break;
+          case 'flash_wave_3':
+            ringIntensity =
+              sim.activeCaseId === 'jingle-bells'
+                ? sim.jinglePlaying
+                  ? 1
+                  : 0
+                : computeLightShowIntensity(2, t, sim.rotarySpeed, sim.lightShowPattern);
+            break;
+          case 'flash_wave_4':
+            ringIntensity = computeLightShowIntensity(3, t, sim.rotarySpeed, sim.lightShowPattern);
+            break;
+          case 'shimmer':
+            ringIntensity = computeLightShowIntensity(0, t, sim.rotarySpeed, 'SPARKLE');
+            break;
+          case 'default':
+          default:
+            // Starts OFF when placed on the workbench; rings ONLY when firmware triggers it
+            if (sim.activeCaseId === 'dino-arcade') {
+              ringIntensity = sim.milestonePulse;
+            } else if (sim.activeCaseId === 'jingle-bells') {
+              ringIntensity = sim.jinglePlaying ? 1 : 0;
+            } else {
+              ringIntensity = 0;
+            }
+            break;
+        }
+      }
+
+      const customCol = component.customColor ? new THREE.Color(component.customColor) : null;
+      const pulseWave = (t * 2.4) % 1;
+
+      if (ringIntensity > 0.02) {
+        for (let i = 0; i < 8; i++) {
+          const mat = neoRefs.current[i];
+          if (!mat) continue;
+          const phase = (t * 2.8 + i / 8) % 1;
+          // Traveling ring-sweep brightness wave around the 8 LEDs
+          const sweep = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(t * 9.0 - (i / 8) * Math.PI * 2), 1.6);
+          const color = customCol
+            ? customCol.clone()
+            : new THREE.Color().setHSL(
+                isSk6812 ? 0.52 + phase * 0.16 : phase,
+                isSk6812 ? 0.55 : 0.95,
+                isSk6812 ? 0.68 : 0.55,
+              );
+          mat.color.copy(color);
+          mat.emissive.copy(color);
+          mat.emissiveIntensity = (0.7 + sweep * 2.4) * ringIntensity;
+        }
+
+        if (neoHaloRef.current) {
+          neoHaloRef.current.visible = true;
+          neoHaloRef.current.scale.setScalar(1.0 + pulseWave * 0.85);
+          neoHaloRef.current.position.y = 0.13 + pulseWave * 0.22;
+          const haloMat = neoHaloRef.current.material as THREE.MeshBasicMaterial;
+          const haloColor = customCol
+            ? customCol
+            : new THREE.Color().setHSL((t * 0.45) % 1, isSk6812 ? 0.5 : 0.9, 0.62);
+          haloMat.color.copy(haloColor);
+          haloMat.opacity = (1 - pulseWave) * 0.62 * ringIntensity;
+        }
+
+        if (neoLightRef.current) {
+          neoLightRef.current.color.copy(
+            customCol ?? new THREE.Color().setHSL((t * 0.45) % 1, 0.85, 0.6),
+          );
+          neoLightRef.current.intensity = ringIntensity * 3.8;
+        }
+      } else {
+        // Clearly unlit dark SMD 5050 LED diffusers when OFF
+        for (let i = 0; i < 8; i++) {
+          const mat = neoRefs.current[i];
+          if (!mat) continue;
+          mat.color.set(isSk6812 ? '#64748b' : '#475569');
+          mat.emissive.set('#000000');
+          mat.emissiveIntensity = 0;
+        }
+        if (neoHaloRef.current) {
+          neoHaloRef.current.visible = false;
+        }
+        if (neoLightRef.current) {
+          neoLightRef.current.intensity = 0;
+        }
       }
     }
 
@@ -620,7 +754,7 @@ function PeripheralMesh({
         </group>
       )}
 
-      {/* 5. WS2812B / SK6812 8-LED RGB(W) RING */}
+      {/* 5. WS2812B / SK6812 8-LED RGB(W) RING (Unlit by default; rings when triggered by code) */}
       {component.baseId === 'neopixel-ring' && (
         <group>
           <mesh castShadow rotation={[-Math.PI / 2, 0, 0]}>
@@ -630,6 +764,18 @@ function PeripheralMesh({
               roughness={0.5}
             />
           </mesh>
+          {/* Expanding luminous ring-wave pulse halo (visible only while ringing) */}
+          <mesh ref={neoHaloRef} position={[0, 0.13, 0]} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
+            <ringGeometry args={[0.58, 0.72, 32]} />
+            <meshBasicMaterial
+              color="#38bdf8"
+              transparent
+              opacity={0}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+          <pointLight ref={neoLightRef} position={[0, 0.45, 0]} color="#38bdf8" intensity={0} distance={4.2} decay={2} />
           {Array.from({ length: 8 }).map((_, idx) => {
             const angle = (idx / 8) * Math.PI * 2;
             const lx = Math.cos(angle) * 0.56;
@@ -641,9 +787,10 @@ function PeripheralMesh({
                   ref={(el) => {
                     neoRefs.current[idx] = el;
                   }}
-                  color="#c084fc"
-                  emissive="#c084fc"
-                  emissiveIntensity={1.2}
+                  color={component.effectiveId === 'sk6812-ring' ? '#64748b' : '#475569'}
+                  emissive="#000000"
+                  emissiveIntensity={0}
+                  roughness={0.35}
                 />
               </mesh>
             );

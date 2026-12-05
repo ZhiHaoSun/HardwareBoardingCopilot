@@ -186,7 +186,7 @@ export const GALLERY_COMPONENTS: ComponentItem[] = [
     unitPriceUsd: 8.95,
     stockCount: 0,
     stockStatus: 'out_of_stock',
-    simEffect: 'Animated RGB ring pulsing on score milestones',
+    simEffect: 'Starts off; lights up & rings only when triggered by firmware code',
     slotPosition3D: [3.5, 0.14, -3.3],
     alternative: {
       id: 'sk6812-ring',

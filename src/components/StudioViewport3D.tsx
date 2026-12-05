@@ -76,10 +76,59 @@ function describeBehavior(behavior: ComponentBehavior): string | null {
   }
 }
 
+function detectCodeRingMode(
+  activeCode: string,
+  isCustomCode: boolean,
+): 'off' | 'reactive' | 'unconditional' {
+  // Generated code is already 100% synchronized with component.behavior & live sim triggers
+  if (!isCustomCode) {
+    return 'reactive';
+  }
+
+  const stripped = String(activeCode || '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/#.*$/, '').replace(/\/\/.*$/, ''))
+    .join('\n');
+
+  // Remove helper definitions (def pulse_ring / void pulseRing) so only actual invocations count
+  const withoutHelpers = stripped
+    .replace(/def\s+(?:pulse_ring|clear_ring|update_ring)\s*\([^)]*\):(?:\n(?:[ \t]+.*|))*/g, '')
+    .replace(/void\s+(?:pulseRing|clearRing|updateRing)\s*\([^)]*\)\s*\{[^}]*\}/g, '');
+
+  const hasUpdateCall = /\b(update_ring|updateRing)\s*\(/.test(withoutHelpers);
+  const hasPulseCall = /\b(pulse_ring|pulseRing)\s*\(/.test(withoutHelpers);
+  const hasDirectNonZeroWrite =
+    /\bring\.(write|show)\s*\(/.test(withoutHelpers) &&
+    (/\bring\.fill\s*\(\s*\([^)]*[1-9]/.test(withoutHelpers) ||
+      /\bring\[[^\]]+\]\s*=\s*\([^)]*[1-9]/.test(withoutHelpers) ||
+      /\bring\.setPixelColor\s*\([^)]*[1-9]/.test(withoutHelpers));
+
+  if (!hasUpdateCall && !hasPulseCall && !hasDirectNonZeroWrite) {
+    return 'off';
+  }
+  if (hasUpdateCall) {
+    return 'reactive';
+  }
+  // If user directly calls pulse_ring / ring.fill in custom code without update_ring guard,
+  // check if it's gated by a score/event conditional vs unconditional loop activation.
+  if (
+    hasPulseCall &&
+    /(?:if\s+.*(?:score|game_over|gameOver|btn_pressed|btnPressed|jump|dist_cm|distCm)|play_jingle_bells|playJingleBells)/.test(
+      withoutHelpers,
+    )
+  ) {
+    return 'reactive';
+  }
+  return 'unconditional';
+}
+
 interface StudioViewport3DProps {
   boardId: BoardId;
   activeCaseId: BoardCaseId;
   activeCaseLabel: string;
+  activeCode: string;
+  isCustomCode: boolean;
   lightShowPattern: LightShowPattern;
   powerBudget: PowerBudgetReport;
   wireMetrics: WireLayoutMetrics;
@@ -181,6 +230,8 @@ export function StudioViewport3D({
   boardId,
   activeCaseId,
   activeCaseLabel,
+  activeCode,
+  isCustomCode,
   lightShowPattern,
   powerBudget,
   wireMetrics,
@@ -254,7 +305,12 @@ export function StudioViewport3D({
     temperatureC: 24.6,
     humidityPct: 51,
     ultrasonicCm: 42,
+    codeRingMode: detectCodeRingMode(activeCode, isCustomCode),
   });
+
+  useEffect(() => {
+    simRef.current.codeRingMode = detectCodeRingMode(activeCode, isCustomCode);
+  }, [activeCode, isCustomCode]);
 
   const playJingleBellsNow = useCallback(() => {
     piezoAudio.unlock();

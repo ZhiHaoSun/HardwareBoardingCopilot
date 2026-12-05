@@ -1438,6 +1438,8 @@ export default function App() {
               boardId={activeBoardId}
               activeCaseId={activeCaseId}
               activeCaseLabel={activeCasePreset.label}
+              activeCode={activeCode}
+              isCustomCode={customCode !== null}
               lightShowPattern={lightShowPattern}
               powerBudget={powerBudget}
               wireMetrics={wireMetrics}

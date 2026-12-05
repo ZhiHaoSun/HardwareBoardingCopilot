@@ -290,9 +290,13 @@ export function generateMicroPythonCode(
   if (neopixel) {
     const pin = gpioNum(neopixel.primaryPin, boardId, isS3Box ? 38 : 23);
     if (neopixel.effectiveId === 'sk6812-ring') {
-      lines.push(`ring = neopixel.NeoPixel(Pin(${pin}), 8, bpp=4)  # SK6812 8-LED RGBW Ring`);
+      lines.push(`ring = neopixel.NeoPixel(Pin(${pin}), 8, bpp=4)  # SK6812 8-LED RGBW Ring (${behaviorLabel(neopixel.behavior)})`);
+      lines.push('ring.fill((0, 0, 0, 0))');
+      lines.push('ring.write()  # Start OFF until code triggers ring');
     } else {
-      lines.push(`ring = neopixel.NeoPixel(Pin(${pin}), 8)  # WS2812B 8-LED RGB Ring`);
+      lines.push(`ring = neopixel.NeoPixel(Pin(${pin}), 8)  # WS2812B 8-LED RGB Ring (${behaviorLabel(neopixel.behavior)})`);
+      lines.push('ring.fill((0, 0, 0))');
+      lines.push('ring.write()  # Start OFF until code triggers ring');
     }
   }
 
@@ -443,9 +447,14 @@ export function generateMicroPythonCode(
   }
 
   if (neopixel) {
+    const isSk = neopixel.effectiveId === 'sk6812-ring';
+    lines.push('');
+    lines.push('def clear_ring():');
+    lines.push(`    ring.fill(${isSk ? '(0, 0, 0, 0)' : '(0, 0, 0)'})`);
+    lines.push('    ring.write()');
     lines.push('');
     lines.push('def pulse_ring(step):');
-    if (neopixel.effectiveId === 'sk6812-ring') {
+    if (isSk) {
       lines.push('    for i in range(8):');
       lines.push('        ring[i] = (0, 120, 220, 90) if (i + step) % 2 == 0 else (20, 0, 80, 30)');
       lines.push('    ring.write()');
@@ -454,6 +463,34 @@ export function generateMicroPythonCode(
       lines.push('        ring[i] = (0, 160, 255) if (i + step) % 2 == 0 else (180, 40, 255)');
       lines.push('    ring.write()');
     }
+    let ringExpr = 'score > 0 and (score % 100) < 15';
+    if (neopixel.behavior === 'on_game_over') ringExpr = 'game_over';
+    else if (neopixel.behavior === 'when_not_game_over') ringExpr = 'not game_over';
+    else if (neopixel.behavior === 'blink_on_game_over') ringExpr = 'game_over and ((tick_ms // 140) % 2 == 0)';
+    else if (neopixel.behavior === 'on_jump') ringExpr = 'is_jumping';
+    else if (neopixel.behavior === 'on_milestone') ringExpr = 'score > 0 and (score % 100) < 15';
+    else if (neopixel.behavior === 'when_night') ringExpr = 'night_mode';
+    else if (neopixel.behavior === 'when_near') ringExpr = 'dist_cm < 15.0';
+    else if (neopixel.behavior === 'when_button_pressed') ringExpr = 'btn_pressed';
+    else if (neopixel.behavior === 'when_button_not_pressed') ringExpr = 'not btn_pressed';
+    else if (neopixel.behavior === 'always_on') ringExpr = 'True';
+    else if (neopixel.behavior === 'always_off') ringExpr = 'False';
+    else if (neopixel.behavior === 'blink') ringExpr = '(tick_ms // 350) % 2 == 0';
+    else if (
+      neopixel.behavior === 'shimmer' ||
+      neopixel.behavior === 'flash_wave_1' ||
+      neopixel.behavior === 'flash_wave_2' ||
+      neopixel.behavior === 'flash_wave_3' ||
+      neopixel.behavior === 'flash_wave_4'
+    ) {
+      ringExpr = 'math.sin(tick_ms / 140.0) > 0.0';
+    }
+    lines.push('');
+    lines.push('def update_ring(is_jumping, btn_pressed, game_over, night_mode, dist_cm, score, tick_ms):');
+    lines.push(`    if ${ringExpr}:`);
+    lines.push('        pulse_ring(tick_ms // 120)');
+    lines.push('    else:');
+    lines.push('        clear_ring()');
   }
 
   if (servo) {
@@ -518,6 +555,11 @@ export function generateMicroPythonCode(
     lines.push('        levels = [pattern_level(i, t_sec, mode) for i in range(max(4, len(lamps)))]');
     lines.push('        for i, bulb in enumerate(lamps):');
     lines.push('            bulb.duty(int(levels[i] * 1023))');
+    if (neopixel && neopixel.behavior !== 'default' && neopixel.behavior !== 'always_off') {
+      lines.push('        update_ring(False, btn_pressed, False, False, 999.0, 0, now_ms)');
+    } else if (neopixel) {
+      lines.push('        # NeoPixel ring stays OFF until code or behavior explicitly triggers it');
+    }
     if (isS3Box) {
       lines.push('        # Render 4-channel color visualizer on built-in 2.4" ILI9342C LCD');
       lines.push('        BAR_COLORS = (0xFD20, 0x07FF, 0xF810, 0x07E8)  # Amber, Cyan, Rose, Emerald');
@@ -596,6 +638,9 @@ export function generateMicroPythonCode(
     lines.push('        for i, bulb in enumerate(lamps):');
     lines.push('            lit = (idx % max(1, len(lamps)) == i) or (idx == len(JINGLE_NOTES) - 1)');
     lines.push('            bulb.duty(960 if lit else 90)');
+    if (neopixel && neopixel.behavior !== 'always_off') {
+      lines.push('        pulse_ring(idx)');
+    }
     if (buzzer) {
       if (buzzer.effectiveId === 'buzzer-active') {
         lines.push('        buzzer.value(1)');
@@ -611,6 +656,9 @@ export function generateMicroPythonCode(
       lines.push('        time.sleep_ms(dur)');
     }
     lines.push('        time.sleep_ms(gap)');
+    if (neopixel) {
+      lines.push('    clear_ring()  # Turn ring OFF once melody finishes');
+    }
     lines.push('');
     lines.push('def main():');
     lines.push(`    print("[${isS3Box ? 'S3-BOX' : 'ESP32'} Studio] Booting Christmas Jingle Bells...")`);
@@ -701,6 +749,9 @@ export function generateMicroPythonCode(
     lines.push('                prev_cx = 300');
   }
   lines.push('            update_lamps(False, btn_pressed, True, night_mode, dist_cm, score, time.ticks_ms())');
+  if (neopixel) {
+    lines.push('            update_ring(False, btn_pressed, True, night_mode, dist_cm, score, time.ticks_ms())');
+  }
   lines.push('            time.sleep_ms(33)');
   lines.push('            continue');
   lines.push('');
@@ -724,8 +775,7 @@ export function generateMicroPythonCode(
   lines.push('        update_lamps(dino_y > 0, btn_pressed, game_over, night_mode, dist_cm, score, time.ticks_ms())');
   lines.push('        score += 1');
   if (neopixel) {
-    lines.push('        if score % 100 == 0:');
-    lines.push('            pulse_ring(score // 100)');
+    lines.push('        update_ring(dino_y > 0, btn_pressed, game_over, night_mode, dist_cm, score, time.ticks_ms())');
   }
   if (servo) {
     lines.push('        if score % 100 == 0:');
